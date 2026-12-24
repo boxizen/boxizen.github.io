@@ -1,0 +1,23 @@
+{
+  "name": "edwiin",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@8.15.9",
+  "scripts": {
+    "dev": "astro dev",
+    "dev:full": "PUBLIC_PREVIEW_SECTIONS=true astro dev",
+    "build": "astro build",
+    "build:full": "PUBLIC_PREVIEW_SECTIONS=true astro build",
+    "sync": "node scripts/sync-obsidian.mjs",
+    "sync:dry": "node scripts/sync-obsidian.mjs --dry-run",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "astro": "5",
+    "yaml": "2"
+  },
+  "devDependencies": {
+    "prettier": "3.5.3",
+    "prettier-plugin-astro": "0.14.1"
+  }
+}

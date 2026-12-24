@@ -1,0 +1,132 @@
+---
+import Layout from "../Layout.astro";
+import Rows from "../Rows.astro";
+import { sections, SHOW_EXTENDED_SECTIONS } from "../config/site";
+import { entries } from "../entries";
+import { render } from "astro:content";
+export async function getStaticPaths() {
+  if (!SHOW_EXTENDED_SECTIONS) return [];
+  const paths = [];
+  for (const section of Object.keys(sections)) {
+    const items = await entries(section);
+    paths.push({ params: { route: section }, props: { section, items } });
+    if (["posts", "trips"].includes(section)) {
+      const seen = new Set();
+      for (const item of items) {
+        if (seen.has(item.path)) throw Error("重复 slug " + item.path);
+        seen.add(item.path);
+        paths.push({
+          params: { route: section + "/" + item.path },
+          props: { section, item },
+        });
+      }
+    }
+  }
+  return paths;
+}
+const { section, items = [], item } = Astro.props;
+const title = sections[section];
+const data = item?.data;
+const { Content, headings = [] } = item ? await render(item) : {};
+const categories = [...new Set(items.map((e) => e.data.category))];
+---
+
+<Layout title={(data?.title || title) + " · Edwiin"}>
+  {
+    item ? (
+      <>
+        <a href={"/" + section}>← {title}</a>
+        <h1>{data.title}</h1>
+        <small>
+          {item.sample && "本地预览样例 · "}
+          {data.date.toISOString().slice(0, 10)} ·{" "}
+          {data.category || data.location || title} {data.period} · 约{" "}
+          {Math.max(1, Math.ceil(item.body.length / 400))} 分钟
+        </small>
+        <>
+          <article>
+            {data.cover && <img src={data.cover} alt={data.title} />}
+            {headings.length > 0 && (
+              <aside class="toc">
+                目录
+                {headings.map((h) => (
+                  <a
+                    style={"margin-left:" + Math.max(0, h.depth - 2) + "em"}
+                    href={"#" + h.slug}
+                  >
+                    {h.text}
+                  </a>
+                ))}
+              </aside>
+            )}
+            <Content />
+          </article>
+          <a href={"/" + section}>← 返回{title}</a>
+        </>
+      </>
+    ) : (
+      <>
+        <h1>{title}</h1>
+        {!items.length && <p>还没有公开记录。</p>}
+        {section === "posts" && (
+          <div class="filters">
+            {["", ...categories].map((c) => (
+              <button aria-pressed={c === ""} value={c}>
+                {c || "全部"}
+              </button>
+            ))}
+          </div>
+        )}
+        {["posts", "trips"].includes(section) ? (
+          <Rows items={items} section={section} />
+        ) : (
+          items.map(async (e) => {
+            const { Content } = await render(e);
+            const d = e.data;
+            return (
+              <article>
+                <small>
+                  {e.sample && "本地预览样例 · "}
+                  {d.date?.toISOString().slice(0, 10)} {d.period} {d.role}{" "}
+                  {d.status}
+                </small>
+                <h2>{d.title}</h2>
+                {d.summary}
+                <Content />
+                {d.highlights?.map((t) => (
+                  <p>✓ {t}</p>
+                ))}
+                {d.link && <a href={d.link}>查看项目 ↗</a>}
+              </article>
+            );
+          })
+        )}
+      </>
+    )
+  }
+  <script is:inline>
+    document.querySelectorAll(".filters button").forEach(
+      (btn) =>
+        (btn.onclick = () => {
+          document
+            .querySelectorAll(".filters button")
+            .forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+          document
+            .querySelectorAll("[data-category]")
+            .forEach(
+              (row) =>
+                (row.hidden =
+                  !!btn.value && row.dataset.category !== btn.value),
+            );
+        }),
+    );
+    document.querySelectorAll("article p > img:only-child").forEach((img) => {
+      if (!img.alt || img.parentElement.textContent.trim()) return;
+      const f = document.createElement("figure"),
+        c = document.createElement("figcaption");
+      c.textContent = img.alt;
+      img.parentElement.replaceWith(f);
+      f.append(img, c);
+    });
+  </script>
+</Layout>
