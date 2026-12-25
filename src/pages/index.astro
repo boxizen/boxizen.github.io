@@ -61,7 +61,8 @@ const latest = full ? (await entries("posts")).slice(0, 3) : [];
     <button class="t1-coffee-btn">☕ 投喂咖啡 · EXP +1</button>
     <div class="t1-xp-meter" aria-live="polite">
       EXP <span class="t1-xp-bar"><span class="t1-xp-fill"></span></span><output
-        >100</output>
+        >100</output
+      >
     </div>
   </div>
   <script is:inline>
@@ -88,7 +89,7 @@ const latest = full ? (await entries("posts")).slice(0, 3) : [];
     <div class="t1-links">
       {
         a.socials.map((s) =>
-          s.placeholder || !s.url ? (
+          s.placeholder ? (
             <span
               class="pending"
               title="即将开放"
@@ -96,6 +97,14 @@ const latest = full ? (await entries("posts")).slice(0, 3) : [];
             >
               {s.label}
             </span>
+          ) : !s.url ? (
+            <button type="button" data-copy={s.handle} data-label={s.label}>
+              {s.label} ({s.handle})
+            </button>
+          ) : s.url.startsWith("mailto:") ? (
+            <a href={s.url}>
+              {s.label} ({s.handle})
+            </a>
           ) : (
             <a href={s.url} target="_blank" rel="noopener noreferrer">
               {s.label}
@@ -106,4 +115,39 @@ const latest = full ? (await entries("posts")).slice(0, 3) : [];
       }
     </div><span class="t1-signoff">{a.signoff}</span>
   </footer>
+  <div class="copy-status" aria-live="polite"></div>
+  <script is:inline>
+    const statusLine = document.querySelector(".copy-status");
+    let clearStatus;
+    document.querySelectorAll("[data-copy]").forEach((button) => {
+      button.onclick = async () => {
+        const { copy, label } = button.dataset;
+        let copied = false;
+        try {
+          await navigator.clipboard.writeText(copy);
+          copied = true;
+        } catch {
+          const field = document.createElement("textarea");
+          field.value = copy;
+          field.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+          document.body.append(field);
+          field.select();
+          try {
+            copied = document.execCommand("copy");
+          } catch {
+          } finally {
+            field.remove();
+            button.focus({ preventScroll: true });
+          }
+        }
+        clearTimeout(clearStatus);
+        statusLine.textContent = copied
+          ? "已复制" + label + "号"
+          : "请手动复制 " + copy;
+        clearStatus = setTimeout(() => {
+          statusLine.textContent = "";
+        }, 2000);
+      };
+    });
+  </script>
 </Layout>

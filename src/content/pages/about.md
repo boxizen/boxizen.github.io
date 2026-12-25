@@ -27,17 +27,13 @@ socials:
     url: https://github.com/boxizen
     placeholder: false
   - label: Email
-    handle: 待填写公开邮箱
+    handle: boxizen@gmail.com
+    url: mailto:boxizen@gmail.com
+    placeholder: false
+  - label: 微信
+    handle: boxizen
     url: ""
-    placeholder: true
-  - label: 即刻
-    handle: 待填写账号链接
-    url: ""
-    placeholder: true
-  - label: X
-    handle: 待填写账号链接
-    url: ""
-    placeholder: true
+    placeholder: false
 updated: 2026-12-25
 ---
 

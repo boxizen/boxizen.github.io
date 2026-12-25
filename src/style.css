@@ -298,7 +298,19 @@
   gap: 10px 20px;
   font-size: 13.5px;
 }
-.t1-links a {
+.copy-status {
+  margin-top: 8px;
+  font-size: 13px;
+  color: #92400e;
+}
+.t1-links button {
+  background: none;
+  border: none;
+  font: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+.t1-links :is(a, button) {
   color: #37352f;
   border-bottom: 1px solid rgba(55, 53, 47, 0.25);
   padding-bottom: 2px;
@@ -306,7 +318,7 @@
     border-color 0.15s ease,
     color 0.15s ease;
 }
-.t1-links a:hover {
+.t1-links :is(a, button):hover {
   color: #b45309;
   border-bottom-color: #b45309;
 }
