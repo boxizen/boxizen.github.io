@@ -269,7 +269,7 @@ body {
   font-family: "SF Mono", ui-monospace, Menlo, monospace;
   font-size: 11px;
   letter-spacing: 0.05em;
-  color: var(--c-faint);
+  color: var(--c-fp-muted);
   cursor: pointer;
   border-bottom: 1px solid transparent;
   transition:
@@ -1132,7 +1132,7 @@ html.is-dark .ct-brand-uc {
 .idx-meta {
   font-family: "SF Mono", ui-monospace, Menlo, monospace;
   font-size: 11px;
-  color: var(--c-faint);
+  color: var(--c-fp-muted);
   white-space: nowrap;
 }
 .idx-arr {
@@ -1174,7 +1174,7 @@ html.is-dark .ct-brand-uc {
   font-family: "SF Mono", ui-monospace, Menlo, monospace;
   font-size: 11px;
   letter-spacing: 0.06em;
-  color: var(--c-faint);
+  color: var(--c-fp-muted);
 }
 
 /* =====================================================================
@@ -2879,6 +2879,7 @@ html.is-dark .fp-popover {
     height: 32px;
   }
   .ct-ov-seg {
+    min-width: 44px;
     padding: 0 4px;
     font-size: 10.5px;
     gap: 3px;
@@ -2887,7 +2888,10 @@ html.is-dark .fp-popover {
   .ct-ov-seg::before {
     content: "";
     position: absolute;
-    inset: -6px 0;
+    top: -8px;
+    right: 0;
+    bottom: -8px;
+    left: 0;
   }
   .ct-ov-dot {
     display: none;
