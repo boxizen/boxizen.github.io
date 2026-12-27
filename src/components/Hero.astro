@@ -4,24 +4,31 @@ import { SITE } from "../config/site";
 const slides = SITE.heroSlides;
 ---
 
-<section class="hero reveal is-visible" id="top">
+<section class="hero" id="top">
   <div>
-    <p class="hero-eyebrow">{SITE.eyebrow}</p>
-    <h1 class="hero-h1">
+    <p class="hero-eyebrow hero-stagger" style="--stagger-i: 0">
+      {SITE.eyebrow}
+    </p>
+    <h1 class="hero-h1 hero-stagger" style="--stagger-i: 1">
       {SITE.heroTitleLines[0]}<br />{SITE.heroTitleLines[1]}<span
         class="hero-period">。</span
       >
     </h1>
-    <p class="hero-sub">{SITE.heroSubtitle}</p>
-    <div class="hero-actions">
-      <a class="btn-solid" href="#v7-profile">了解更多 ↓</a>
+    <p class="hero-sub hero-stagger" style="--stagger-i: 2">
+      {SITE.heroSubtitle}
+    </p>
+    <div class="hero-actions hero-stagger" style="--stagger-i: 3">
+      <a class="btn-solid btn-magnetic" href="#v7-profile" data-magnetic>
+        <span>了解更多</span>
+        <span class="btn-arrow" aria-hidden="true">↓</span>
+      </a>
       <button type="button" class="btn-cmd-trigger" id="open-cmd-btn">
         <kbd>⌘K</kbd><span>问问 AI</span>
       </button>
     </div>
   </div>
 
-  <div>
+  <div class="hero-media hero-stagger" style="--stagger-i: 4">
     <div class="hero-stage" id="hero-stage">
       {
         slides.map((slide, idx) => (

@@ -173,11 +173,13 @@ const archivePhotos: ArchivePhoto[] =
               aria-label={`打开暗房灯箱：${photo.title}`}
             >
               <div class="plate-img-wrap">
-                <img
-                  src={photo.src}
-                  alt={photo.alt}
-                  decoding="async"
-                />
+                <div class="plate-hover-zoom">
+                  <img
+                    src={photo.src}
+                    alt={photo.alt}
+                    decoding="async"
+                  />
+                </div>
               </div>
               <figcaption>
                 {photo.title}

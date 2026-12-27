@@ -16,7 +16,8 @@ export interface Props {
 const { items } = Astro.props;
 ---
 
-<div class="idx-list">
+<div class="idx-list" data-sliding-rail>
+  <span class="idx-rail" aria-hidden="true"></span>
   {
     items.map((item) =>
       item.href ? (

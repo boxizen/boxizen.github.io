@@ -9,6 +9,10 @@
    Single Accent: Warm Amber Gold #E89D1F (zero tech-blue noise)
    ===================================================================== */
 :root {
+  --font-sans:
+    "Inter", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", -apple-system,
+    BlinkMacSystemFont, sans-serif;
+  --ease-studio: cubic-bezier(0.22, 1, 0.36, 1);
   --c-bg: #f5f4f0;
   --c-surface: #ffffff;
   --c-ink: #141414;
@@ -22,6 +26,14 @@
   --c-hover: rgba(20, 20, 20, 0.026);
   --c-btn-bg: #141414;
   --c-btn-fg: #f5f4f0;
+  --c-footer-desc: #64635e;
+  --c-footer-hint: #64635e;
+  --c-footer-hint-accent: #9a5f06;
+  --c-footer-meta: #64635e;
+  --c-footer-btn-bg: rgba(255, 255, 255, 0.78);
+  --c-footer-btn-bg-hover: #ffffff;
+  --c-footer-ico: #5a5a56;
+  --c-footer-shadow: 0 6px 18px rgba(20, 20, 20, 0.06);
   color-scheme: light;
 }
 
@@ -39,6 +51,14 @@ html.is-dark {
   --c-hover: rgba(255, 255, 255, 0.03);
   --c-btn-bg: #f3f2ee;
   --c-btn-fg: #0c0c0e;
+  --c-footer-desc: #a3a3aa;
+  --c-footer-hint: #a3a3aa;
+  --c-footer-hint-accent: #e89d1f;
+  --c-footer-meta: #96969e;
+  --c-footer-btn-bg: var(--c-surface);
+  --c-footer-btn-bg-hover: #1b1b21;
+  --c-footer-ico: #9e9ea6;
+  --c-footer-shadow: 0 8px 22px rgba(0, 0, 0, 0.32);
   color-scheme: dark;
 }
 
@@ -48,9 +68,7 @@ body {
   padding: 0;
   background: var(--c-bg);
   color: var(--c-ink);
-  font-family:
-    "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei",
-    -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: var(--font-sans);
   font-size: 14px;
   line-height: 1.75;
   -webkit-font-smoothing: antialiased;
@@ -85,31 +103,39 @@ body {
   text-decoration: none;
 }
 
+.v7-root a:focus-visible,
+.v7-root button:focus-visible,
+.v7-root [tabindex="0"]:focus-visible {
+  outline: 2px solid var(--c-gold);
+  outline-offset: 2px;
+}
+
+/* 1. Top 2px Warm-Gold Reading Progress Hairline */
+.read-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  z-index: 50;
+  background: var(--c-gold);
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+  pointer-events: none;
+  will-change: transform;
+}
+
 /* Subtle Scroll Reveal */
 .reveal {
   opacity: 0;
   transform: translateY(14px);
   transition:
-    opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1),
-    transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+    opacity 0.65s var(--ease-studio),
+    transform 0.65s var(--ease-studio);
 }
 .reveal.is-visible {
   opacity: 1;
   transform: translateY(0);
-}
-@media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
-  }
-  .reveal {
-    opacity: 1;
-    transform: none;
-    transition: none;
-  }
-  .sys-dot,
-  .ai-caret {
-    animation: none;
-  }
 }
 
 /* =====================================================================
@@ -229,8 +255,66 @@ body {
   color: var(--c-ink);
   margin: 0 0 22px;
 }
+/* 2. Staggered Hero Entrance (80ms steps) + Single Warm-Gold Period Glow */
+.hero-stagger {
+  animation: heroRise 0.62s var(--ease-studio) calc(var(--stagger-i, 0) * 80ms)
+    both;
+}
+@keyframes heroRise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
 .hero-period {
+  position: relative;
+  display: inline-block;
   color: var(--c-gold);
+  animation: heroPeriodPulse 1.2s var(--ease-studio) 0.52s 1 both;
+}
+.hero-period::after {
+  content: "";
+  position: absolute;
+  left: 10%;
+  bottom: 14%;
+  width: 0.42em;
+  height: 0.42em;
+  border-radius: 50%;
+  background: var(--c-gold);
+  filter: blur(7px);
+  opacity: 0;
+  transform: scale(0.65);
+  pointer-events: none;
+  animation: heroPeriodGlow 1.2s var(--ease-studio) 0.52s 1 both;
+}
+@keyframes heroPeriodPulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  45% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+}
+@keyframes heroPeriodGlow {
+  0% {
+    opacity: 0;
+    transform: scale(0.65);
+  }
+  45% {
+    opacity: 0.72;
+    transform: scale(1.65);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.1);
+  }
 }
 .hero-sub {
   font-size: 14.5px;
@@ -246,9 +330,12 @@ body {
   gap: 24px;
 }
 
+/* 3. Magnetic CTA Button + Crisp Press Feedback */
 /* Explicit specificity so .v7-root a { color: inherit } never overrides solid CTA contrast */
 .v7-root a.btn-solid,
 .btn-solid {
+  --mag-x: 0px;
+  --mag-y: 0px;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -261,14 +348,29 @@ body {
   border-radius: 6px;
   border: 0;
   cursor: pointer;
+  transform: translate3d(var(--mag-x), var(--mag-y), 0);
   transition:
     opacity 0.18s ease,
-    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    transform 0.24s var(--ease-studio);
+  will-change: transform;
 }
-.v7-root a.btn-solid:hover,
-.btn-solid:hover {
-  opacity: 0.88;
-  transform: translateY(-1px);
+.btn-arrow {
+  display: inline-block;
+  transition: transform 0.24s var(--ease-studio);
+}
+@media (hover: hover) and (pointer: fine) {
+  .v7-root a.btn-solid:hover,
+  .btn-solid:hover {
+    opacity: 0.92;
+  }
+  .v7-root a.btn-magnetic:hover .btn-arrow,
+  .btn-magnetic:hover .btn-arrow {
+    transform: translateY(3px);
+  }
+}
+.v7-root a.btn-solid:active,
+.btn-solid:active {
+  transform: translate3d(var(--mag-x), var(--mag-y), 0) scale(0.97);
 }
 
 .btn-cmd-trigger {
@@ -383,9 +485,7 @@ html.is-dark .hero-img {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-family:
-    "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei",
-    -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: var(--font-sans);
   font-size: 15px;
   font-weight: 700;
   letter-spacing: -0.015em;
@@ -443,9 +543,34 @@ html.is-dark .hero-img {
   padding-top: 2px;
 }
 
-/* Pure Hairline Index Rows (4px glide + subtle gold arrow) */
+/* 4. Pure Hairline Index Rows + Sliding Warm-Gold Rail (Zero Layout Reflow) */
 .idx-list {
+  position: relative;
   border-top: 1px solid var(--c-line);
+}
+.idx-rail {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 2px;
+  height: 1px;
+  background: var(--c-gold);
+  opacity: 0;
+  transform-origin: 50% 0;
+  transform: translate3d(0, 0, 0) scaleY(0);
+  pointer-events: none;
+  transition:
+    transform 0.28s var(--ease-studio),
+    opacity 0.2s var(--ease-studio);
+  will-change: transform, opacity;
+}
+.idx-rail.is-active {
+  opacity: 1;
+}
+@media (hover: none) {
+  .idx-rail {
+    display: none;
+  }
 }
 .idx-row {
   width: 100%;
@@ -459,23 +584,20 @@ html.is-dark .hero-img {
   grid-template-columns: minmax(0, 1fr) auto 20px;
   gap: 16px;
   align-items: baseline;
-  padding: 17px 4px;
+  padding: 17px 6px 17px 12px;
   border-bottom: 1px solid var(--c-line);
   cursor: pointer;
   transition: background-color 0.18s ease;
 }
-.idx-row:hover {
+.idx-row:active {
   background: var(--c-hover);
 }
 .idx-row[hidden] {
   display: none;
 }
 .idx-main {
-  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.24s var(--ease-studio);
   min-width: 0;
-}
-.idx-row:hover .idx-main {
-  transform: translateX(4px);
 }
 .idx-title {
   font-size: 15px;
@@ -501,12 +623,20 @@ html.is-dark .hero-img {
   color: var(--c-muted);
   text-align: right;
   transition:
-    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.22s var(--ease-studio),
     color 0.18s ease;
 }
-.idx-row:hover .idx-arr {
-  color: var(--c-gold);
-  transform: translate(2px, -2px);
+@media (hover: hover) and (pointer: fine) {
+  .idx-row:hover {
+    background: var(--c-hover);
+  }
+  .idx-row:hover .idx-main {
+    transform: translateX(4px);
+  }
+  .idx-row:hover .idx-arr {
+    color: var(--c-gold);
+    transform: translate(2px, -2px);
+  }
 }
 
 /* Quiet Empty State for Production Writing Section */
@@ -532,7 +662,7 @@ html.is-dark .hero-img {
   color: var(--c-faint);
 }
 
-/* Pure 2x2 35mm Photobook Grid */
+/* 5. Pure 2x2 35mm Photobook Grid + Gentle Parallax & Hover Lift */
 .gallery {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -547,18 +677,27 @@ html.is-dark .hero-img {
   aspect-ratio: 4 / 3;
   background: var(--c-line);
 }
+.plate-hover-zoom {
+  width: 100%;
+  height: 100%;
+  transition: transform 0.55s var(--ease-studio);
+  will-change: transform;
+}
 .plate img {
   width: 100%;
   height: 100%;
   object-fit: cover;
   filter: saturate(0.78) contrast(1.02);
-  transition:
-    transform 0.55s cubic-bezier(0.22, 1, 0.36, 1),
-    filter 0.35s ease;
+  transition: filter 0.35s ease;
+  will-change: transform;
 }
-.plate:hover img {
-  transform: scale(1.025);
-  filter: saturate(0.98) contrast(1.03);
+@media (hover: hover) and (pointer: fine) {
+  .plate:hover .plate-hover-zoom {
+    transform: scale(1.035);
+  }
+  .plate:hover img {
+    filter: saturate(0.98) contrast(1.03);
+  }
 }
 .plate figcaption {
   margin-top: 10px;
@@ -1010,31 +1149,15 @@ html.is-dark .hero-img {
 }
 
 /* =====================================================================
-   Footer
+   Inline Text Action (Used on /projects & /takes detail cards)
    ===================================================================== */
-.footer {
-  border-top: 1px solid var(--c-line-strong);
-  padding-top: 28px;
-  margin-top: 10px;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 14px 28px;
-}
-.f-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px 28px;
-  font-family: "SF Mono", ui-monospace, Menlo, monospace;
-  font-size: 12px;
-}
 .f-link-btn {
   appearance: none;
   border: 0;
   background: transparent;
   color: var(--c-ink);
-  font: inherit;
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 12px;
   cursor: pointer;
   padding: 0 0 2px;
   border-bottom: 1px solid transparent;
@@ -1043,12 +1166,154 @@ html.is-dark .hero-img {
 .f-link-btn:hover {
   border-bottom-color: var(--c-gold);
 }
-.f-link-muted {
-  color: var(--c-faint);
+
+/* =====================================================================
+   6. Footer Option 01 (Minimalist Icon Tiles · Linear / Apple Aesthetic)
+   ===================================================================== */
+.footer {
+  border-top: 1px solid var(--c-line);
+  padding-top: 34px;
+  margin-top: 16px;
+  font-family: var(--font-sans);
 }
-.f-note {
-  font-size: 12.5px;
-  color: var(--c-muted);
+.footer-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 24px 36px;
+}
+.footer-brand-col {
+  flex-shrink: 0;
+}
+.footer-brand {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  color: var(--c-ink);
+  margin: 0 0 6px;
+  line-height: 1.3;
+}
+.footer-brand-dot {
+  color: var(--c-gold);
+}
+.footer-desc {
+  font-size: 13px;
+  color: var(--c-footer-desc);
+  margin: 0;
+  line-height: 1.6;
+}
+
+.footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  align-items: center;
+  justify-content: flex-end;
+}
+.v7-root a.footer-btn,
+.footer-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 14px;
+  background: var(--c-footer-btn-bg);
+  border: 1px solid var(--c-line);
+  border-radius: 8px;
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: 1.4;
+  color: var(--c-ink);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    transform 0.22s var(--ease-studio),
+    border-color 0.18s ease,
+    background-color 0.18s ease,
+    box-shadow 0.22s var(--ease-studio);
+  will-change: transform;
+}
+.footer-btn-muted {
+  opacity: 0.6;
+  cursor: default;
+}
+.footer-btn-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+.footer-ico {
+  width: 15px;
+  height: 15px;
+  stroke: var(--c-footer-ico);
+  fill: none;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+  transition: stroke 0.18s ease;
+}
+.footer-hint {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--c-footer-hint);
+  transition: color 0.18s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .v7-root a.footer-btn:hover,
+  .footer-btn:not(.footer-btn-muted):hover {
+    background: var(--c-footer-btn-bg-hover);
+    border-color: var(--c-line-strong);
+    box-shadow: var(--c-footer-shadow);
+    transform: translateY(-2px);
+  }
+  .v7-root a.footer-btn:hover .footer-ico,
+  .footer-btn:not(.footer-btn-muted):hover .footer-ico {
+    stroke: var(--c-ink);
+  }
+  .v7-root a.footer-btn:hover .footer-hint,
+  .footer-btn:not(.footer-btn-muted):hover .footer-hint {
+    color: var(--c-footer-hint-accent);
+  }
+}
+
+.v7-root a.footer-btn:active,
+.footer-btn:not(.footer-btn-muted):active {
+  transform: scale(0.97);
+}
+
+.footer-btn.is-copied,
+.footer-btn.is-copied:hover {
+  border-color: var(--c-gold);
+  transition:
+    transform 0.22s var(--ease-studio),
+    border-color 0s linear,
+    background-color 0.18s ease,
+    box-shadow 0.22s var(--ease-studio);
+}
+.footer-btn.is-copied .footer-ico {
+  stroke: var(--c-ink);
+}
+.footer-btn.is-copied .footer-hint {
+  color: var(--c-footer-hint-accent);
+  font-weight: 500;
+  transition: color 0s linear;
+}
+
+.footer-meta {
+  margin-top: 30px;
+  padding-top: 18px;
+  border-top: 1px solid var(--c-line);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--c-footer-meta);
+  letter-spacing: -0.005em;
 }
 
 /* =====================================================================
@@ -1343,5 +1608,84 @@ html.is-dark .hero-img {
   .pager-link.is-next {
     text-align: left;
     align-items: flex-start;
+  }
+}
+
+@media (max-width: 640px) {
+  .v7-page {
+    padding-bottom: 12px;
+  }
+  .footer {
+    padding-bottom: calc(44px + env(safe-area-inset-bottom));
+  }
+  .footer-top {
+    flex-direction: column;
+    gap: 22px;
+  }
+  .footer-links {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 10px;
+    width: 100%;
+  }
+  .v7-root a.footer-btn,
+  .footer-btn {
+    width: 100%;
+    justify-content: space-between;
+    padding: 12px 15px;
+    min-height: 48px;
+  }
+}
+
+/* =====================================================================
+   Reduced Motion (Immediate Visibility, Zero Decorative Motion)
+   ===================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .v7-root,
+  .read-progress,
+  .reveal,
+  .hero-stagger,
+  .hero-period,
+  .hero-period::after,
+  .btn-solid,
+  .btn-arrow,
+  .idx-rail,
+  .idx-main,
+  .idx-arr,
+  .plate-hover-zoom,
+  .plate img,
+  .footer-btn,
+  .footer-ico,
+  .footer-hint,
+  .cmd-backdrop,
+  .cmd-dialog,
+  .lb-backdrop,
+  .lb-inner,
+  .sys-fold,
+  .sys-plus,
+  .toast,
+  .sys-dot,
+  .ai-caret {
+    animation: none !important;
+    transition: none !important;
+  }
+  .reveal,
+  .hero-stagger {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+  .hero-period::after {
+    opacity: 0 !important;
+  }
+  .idx-rail {
+    display: none !important;
+  }
+  .plate-hover-zoom,
+  .plate img {
+    transform: none !important;
   }
 }

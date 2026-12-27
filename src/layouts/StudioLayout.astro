@@ -1,4 +1,8 @@
 ---
+import "@fontsource/inter/latin-400.css";
+import "@fontsource/inter/latin-500.css";
+import "@fontsource/inter/latin-600.css";
+import "@fontsource/inter/latin-700.css";
 import "../styles/studio.css";
 import { getEntry } from "astro:content";
 import Masthead from "../components/Masthead.astro";
@@ -48,6 +52,7 @@ const commandIndex = await buildCommandIndex();
   </head>
   <body>
     <div class="v7-root" id="v7-root">
+      <div class="read-progress" id="read-progress" aria-hidden="true"></div>
       <div class="v7-page">
         <Masthead current={current} isHome={isHome} />
         <main>
@@ -97,11 +102,40 @@ const commandIndex = await buildCommandIndex();
             setDark(true);
           });
 
-        // 2. Scroll Reveal (safe bottom threshold + prefers-reduced-motion)
-        var reveals = document.querySelectorAll(".reveal");
+        // 2. Motion Preferences & Pointer Capability
         var reducedMotion =
           window.matchMedia &&
           window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        var canFineHover =
+          window.matchMedia &&
+          window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+
+        // 2a. Reading Progress Hairline (2px warm-gold top bar, rAF-throttled)
+        var progressEl = document.getElementById("read-progress");
+        if (progressEl) {
+          var progressRaf = 0;
+          function updateProgress() {
+            progressRaf = 0;
+            var doc = document.documentElement;
+            var scrollable = doc.scrollHeight - window.innerHeight;
+            var ratio =
+              scrollable > 0
+                ? Math.min(1, Math.max(0, window.scrollY / scrollable))
+                : 0;
+            progressEl.style.transform = "scaleX(" + ratio.toFixed(4) + ")";
+          }
+          function scheduleProgress() {
+            if (!progressRaf) {
+              progressRaf = window.requestAnimationFrame(updateProgress);
+            }
+          }
+          updateProgress();
+          window.addEventListener("scroll", scheduleProgress, { passive: true });
+          window.addEventListener("resize", scheduleProgress, { passive: true });
+        }
+
+        // 2b. Scroll Reveal (safe bottom threshold + prefers-reduced-motion)
+        var reveals = document.querySelectorAll(".reveal");
         if (!reducedMotion && "IntersectionObserver" in window) {
           var io = new IntersectionObserver(
             function (entries) {
@@ -123,7 +157,103 @@ const commandIndex = await buildCommandIndex();
           });
         }
 
-        // 3. Toast + Copy Email / WeChat
+        // 2c. Magnetic CTA Button (desktop mouse only, max +-4px translate3d)
+        if (!reducedMotion && canFineHover) {
+          document.querySelectorAll("[data-magnetic]").forEach(function (el) {
+            var magRaf = 0;
+            var targetX = 0;
+            var targetY = 0;
+            function applyMag() {
+              magRaf = 0;
+              el.style.setProperty("--mag-x", targetX.toFixed(2) + "px");
+              el.style.setProperty("--mag-y", targetY.toFixed(2) + "px");
+            }
+            el.addEventListener("pointermove", function (e) {
+              if (e.pointerType !== "mouse") return;
+              var rect = el.getBoundingClientRect();
+              if (!rect.width || !rect.height) return;
+              var relX = ((e.clientX - rect.left) / rect.width - 0.5) * 2;
+              var relY = ((e.clientY - rect.top) / rect.height - 0.5) * 2;
+              targetX = Math.max(-4, Math.min(4, relX * 4));
+              targetY = Math.max(-4, Math.min(4, relY * 4));
+              if (!magRaf) magRaf = window.requestAnimationFrame(applyMag);
+            });
+            function resetMag() {
+              targetX = 0;
+              targetY = 0;
+              if (!magRaf) magRaf = window.requestAnimationFrame(applyMag);
+            }
+            el.addEventListener("pointerleave", resetMag);
+            el.addEventListener("pointercancel", resetMag);
+          });
+        }
+
+        // 2d. Sliding Warm-Gold Rail on Index Lists (desktop mouse only, zero reflow)
+        if (!reducedMotion && canFineHover) {
+          document.querySelectorAll("[data-sliding-rail]").forEach(function (list) {
+            var rail = list.querySelector(".idx-rail");
+            if (!rail) return;
+            var rows = list.querySelectorAll(".idx-row");
+            var inset = 10;
+            function moveRail(row) {
+              var top = row.offsetTop + inset;
+              var h = Math.max(16, row.offsetHeight - inset * 2);
+              rail.style.transform =
+                "translate3d(0, " + top + "px, 0) scaleY(" + h + ")";
+              rail.classList.add("is-active");
+            }
+            rows.forEach(function (row) {
+              row.addEventListener("pointerenter", function (e) {
+                if (e.pointerType !== "mouse") return;
+                moveRail(row);
+              });
+            });
+            list.addEventListener("pointerleave", function () {
+              rail.classList.remove("is-active");
+            });
+          });
+        }
+
+        // 2e. 35mm Photobook Gentle Parallax (desktop only, +-12px within overscaled crop)
+        if (!reducedMotion && canFineHover) {
+          var plates = Array.prototype.slice.call(
+            document.querySelectorAll("#gallery .plate"),
+          );
+          if (plates.length) {
+            var parallaxRaf = 0;
+            function updateParallax() {
+              parallaxRaf = 0;
+              var vh = window.innerHeight || 900;
+              for (var i = 0; i < plates.length; i++) {
+                var plate = plates[i];
+                var img = plate.querySelector("img");
+                if (!img) continue;
+                var rect = plate.getBoundingClientRect();
+                var center = rect.top + rect.height / 2;
+                var progress = (center - vh / 2) / ((vh + rect.height) / 2);
+                var clamped = Math.max(-1, Math.min(1, progress));
+                var maxShift = Math.min(12, rect.height * 0.055);
+                var y = clamped * maxShift;
+                img.style.transform =
+                  "translate3d(0, " + y.toFixed(2) + "px, 0) scale(1.12)";
+              }
+            }
+            function scheduleParallax() {
+              if (!parallaxRaf) {
+                parallaxRaf = window.requestAnimationFrame(updateParallax);
+              }
+            }
+            updateParallax();
+            window.addEventListener("scroll", scheduleParallax, {
+              passive: true,
+            });
+            window.addEventListener("resize", scheduleParallax, {
+              passive: true,
+            });
+          }
+        }
+
+        // 3. Toast + Copy Email / WeChat + In-Place Footer Confirmation
         var toastEl = document.getElementById("toast");
         var toastTimer = null;
         function showToast(msg) {
@@ -136,27 +266,50 @@ const commandIndex = await buildCommandIndex();
           }, 1900);
         }
 
+        function fallbackCopy(value) {
+          var field = document.createElement("textarea");
+          field.value = value;
+          field.setAttribute("readonly", "");
+          field.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+          document.body.appendChild(field);
+          field.select();
+          try {
+            document.execCommand("copy");
+          } catch (e) {}
+          field.remove();
+        }
+
         function copyText(value) {
           if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(value).catch(function () {});
+            navigator.clipboard.writeText(value).catch(function () {
+              fallbackCopy(value);
+            });
           } else {
-            var field = document.createElement("textarea");
-            field.value = value;
-            field.style.cssText = "position:fixed;top:0;left:0;opacity:0";
-            document.body.appendChild(field);
-            field.select();
-            try {
-              document.execCommand("copy");
-            } catch (e) {}
-            field.remove();
+            fallbackCopy(value);
           }
           showToast("COPIED: " + value);
         }
 
+        var copyTimers = new WeakMap();
         document.querySelectorAll("[data-copy]").forEach(function (btn) {
           btn.addEventListener("click", function () {
             var v = btn.getAttribute("data-copy");
-            if (v) copyText(v);
+            if (!v) return;
+            copyText(v);
+            var hint = btn.querySelector(".footer-hint");
+            if (hint) {
+              var defaultText =
+                btn.getAttribute("data-copy-default") || hint.textContent || "";
+              btn.classList.add("is-copied");
+              hint.textContent = "已复制";
+              var prevTimer = copyTimers.get(btn);
+              if (prevTimer) clearTimeout(prevTimer);
+              var nextTimer = setTimeout(function () {
+                btn.classList.remove("is-copied");
+                hint.textContent = defaultText;
+              }, 1500);
+              copyTimers.set(btn, nextTimer);
+            }
           });
         });
 
