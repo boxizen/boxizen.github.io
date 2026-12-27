@@ -1,11 +1,30 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { parse, stringify } from "yaml";
 
 const groups = ["pages", "posts", "trips", "projects", "takes"];
 const hidden = (name) => /^[._]/.test(name);
 const slugPattern = /^[\p{L}\p{N}_-]+$/u;
+const ALLOWED_MEDIA_EXT =
+  /^\.(webp|png|jpe?g|gif|avif|svg|heic|heif|mp4|webm|mp3|m4a)$/i;
+const HEIC_IMAGE_EXT = /^\.(heic|heif)$/i;
+const AUTO_OPTIMIZE_VIDEO_EXT = /^\.mp4$/i;
+const LARGE_MEDIA_BYTES = 1024 * 1024; // 1 MB threshold for streaming hash + size/mtime fast skip
+const VIDEO_OPTIMIZE_PRESET_VERSION = "web-opt-v1";
+const HEIC_OPTIMIZE_PRESET_VERSION = "heic-webp-1600-q84-v2";
+export const DEFAULT_AUTO_OPTIMIZE_VIDEO_THRESHOLD_BYTES = 38 * 1024 * 1024;
+export const DEFAULT_MAX_SYNCED_ASSET_BYTES = 48 * 1024 * 1024;
+const DEFAULT_VIDEO_OPTIMIZE_TARGET_CAP_BYTES = 45 * 1024 * 1024;
+const OPTIMIZE_VIDEO_SWIFT = fileURLToPath(
+  new URL("./optimize-video.swift", import.meta.url),
+);
+const HEIC_TO_JPEG_SWIFT = fileURLToPath(
+  new URL("./heic-to-jpeg.swift", import.meta.url),
+);
 
 export function isDraft(value) {
   if (value === undefined || value === null || value === false) return false;
@@ -68,6 +87,7 @@ export function links(body, index) {
     },
   );
 }
+
 function inside(root, relative) {
   let dir = root;
   for (const part of relative.split("/")) {
@@ -78,6 +98,7 @@ function inside(root, relative) {
   }
   return dir;
 }
+
 function walk(root, relative, visit, fail) {
   let dir;
   try {
@@ -95,11 +116,39 @@ function walk(root, relative, visit, fail) {
     else if (f.isFile()) visit(key);
   }
 }
+
+function hashFileHex(filePath, size, salt = "") {
+  const hash = createHash("sha256");
+  if (salt) hash.update(salt);
+  if (size < LARGE_MEDIA_BYTES) {
+    hash.update(fs.readFileSync(filePath));
+    return hash.digest("hex");
+  }
+  const fd = fs.openSync(filePath, "r");
+  const chunk = Buffer.allocUnsafe(1024 * 1024);
+  try {
+    let read = 0;
+    while ((read = fs.readSync(fd, chunk, 0, chunk.length, null)) > 0) {
+      hash.update(read === chunk.length ? chunk : chunk.subarray(0, read));
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+  return hash.digest("hex");
+}
+
+function formatMiB(bytes) {
+  return (bytes / (1024 * 1024)).toFixed(2) + " MiB";
+}
+
 export function assetPath(ref, note) {
-  const value = decodeURIComponent(ref.trim().replace(/^<|>$/g, "")).replace(
-    /^\.\//,
-    "",
-  );
+  const raw = String(ref ?? "")
+    .trim()
+    .replace(/^!\[\[([^|\]]+).*$/, "$1")
+    .replace(/^<|>$/g, "");
+  if (/^[a-z]+:\/\//i.test(raw) || raw.startsWith("/"))
+    throw Error("附件越界或格式不支持 " + ref);
+  const value = decodeURIComponent(raw).replace(/^\.\//, "");
   const rel = value.startsWith("../")
     ? path.posix.join(path.posix.dirname(note), value)
     : value.includes("/")
@@ -107,13 +156,86 @@ export function assetPath(ref, note) {
       : "assets/" + value;
   if (
     !rel.startsWith("assets/") ||
-    !/^([.](png|jpe?g|gif|webp|avif))$/i.test(path.extname(rel)) ||
+    !ALLOWED_MEDIA_EXT.test(path.extname(rel)) ||
     rel.split("/").some(hidden)
   )
     throw Error("附件越界或格式不支持 " + ref);
   return rel;
 }
-export function sync({ source, dest, dry = false, blockedTerms }) {
+
+function rewriteFrontmatterMedia(data, resolveMedia) {
+  if (typeof data.cover === "string" && data.cover.trim()) {
+    data.cover = resolveMedia(data.cover);
+  }
+  if (Array.isArray(data.heroSlides)) {
+    for (const slide of data.heroSlides) {
+      if (slide && typeof slide.image === "string" && slide.image.trim()) {
+        slide.image = resolveMedia(slide.image);
+      }
+    }
+  }
+  if (Array.isArray(data.photos)) {
+    for (const photo of data.photos) {
+      if (photo && typeof photo.image === "string" && photo.image.trim()) {
+        photo.image = resolveMedia(photo.image);
+      }
+    }
+  }
+  if (Array.isArray(data.items)) {
+    for (const item of data.items) {
+      if (!item || typeof item !== "object") continue;
+      for (const field of ["poster", "video", "audio"]) {
+        if (typeof item[field] === "string" && item[field].trim()) {
+          item[field] = resolveMedia(item[field]);
+        }
+      }
+    }
+  }
+}
+
+function runVideoOptimizer(srcPath, dstPath, capBytes) {
+  if (process.platform !== "darwin") {
+    throw Error("非 macOS 环境无法自动转码超大视频");
+  }
+  execFileSync(
+    "swift",
+    [OPTIMIZE_VIDEO_SWIFT, srcPath, dstPath, String(capBytes)],
+    { stdio: ["ignore", "pipe", "pipe"] },
+  );
+}
+
+function runHeicToWebpConverter(srcPath, dstPath) {
+  if (process.platform !== "darwin") {
+    throw Error("非 macOS 环境无法自动转换 HEIC 图片");
+  }
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "boxi-heic-"));
+  const tmpJpg = path.join(workDir, "converted.jpg");
+  try {
+    execFileSync(
+      "swift",
+      [HEIC_TO_JPEG_SWIFT, srcPath, tmpJpg, "1600"],
+      { stdio: ["ignore", "pipe", "pipe"] },
+    );
+    execFileSync(
+      "cwebp",
+      ["-q", "84", "-metadata", "none", tmpJpg, "-o", dstPath],
+      { stdio: ["ignore", "pipe", "pipe"] },
+    );
+  } finally {
+    fs.rmSync(workDir, { recursive: true, force: true });
+  }
+}
+
+export function sync({
+  source,
+  dest,
+  dry = false,
+  blockedTerms,
+  autoOptimizeVideoThresholdBytes = DEFAULT_AUTO_OPTIMIZE_VIDEO_THRESHOLD_BYTES,
+  maxSyncedAssetBytes = DEFAULT_MAX_SYNCED_ASSET_BYTES,
+  optimizeVideo = runVideoOptimizer,
+  convertHeic = runHeicToWebpConverter,
+}) {
   if (fs.lstatSync(source).isSymbolicLink()) throw Error("源根不能是符号链接");
   const root = fs.realpathSync(source),
     out = fs.realpathSync(dest);
@@ -127,7 +249,9 @@ export function sync({ source, dest, dry = false, blockedTerms }) {
     errors = [],
     desired = new Map(),
     index = new Map();
+  const mediaHashCache = new Map();
   const fail = (key, e) => errors.push(key + " " + e.message);
+
   for (const group of groups)
     walk(
       root,
@@ -144,28 +268,68 @@ export function sync({ source, dest, dry = false, blockedTerms }) {
           const { data } = note;
           check(JSON.stringify(data) + "\n" + note.body, terms);
           const assets = new Map();
-          function image(ref) {
+
+          function resolveMedia(ref) {
             const rel = assetPath(ref, key),
               file = inside(root, rel);
+            const realFile = fs.realpathSync(file);
             if (
-              !fs.realpathSync(file).startsWith(root + "/assets/") ||
+              !realFile.startsWith(root + "/assets/") ||
               !fs.statSync(file).isFile()
             )
               throw Error("非法附件");
-            const bytes = fs.readFileSync(file);
-            const url =
-              "/blog-assets/" +
-              createHash("sha256").update(bytes).digest("hex").slice(0, 20) +
-              path.extname(file).toLowerCase();
-            assets.set("public" + url, bytes);
+            const stat = fs.statSync(file);
+            const ext = path.extname(file).toLowerCase();
+            const needsHeicConvert = HEIC_IMAGE_EXT.test(ext);
+            const needsVideoOptimize =
+              AUTO_OPTIMIZE_VIDEO_EXT.test(ext) &&
+              stat.size > autoOptimizeVideoThresholdBytes;
+            if (
+              !needsVideoOptimize &&
+              !needsHeicConvert &&
+              stat.size > maxSyncedAssetBytes
+            ) {
+              throw Error(
+                `附件超过体积上限（${formatMiB(stat.size)} > ${formatMiB(maxSyncedAssetBytes)}）：${rel}`,
+              );
+            }
+            const presetSalt = needsHeicConvert
+              ? HEIC_OPTIMIZE_PRESET_VERSION
+              : needsVideoOptimize
+                ? VIDEO_OPTIMIZE_PRESET_VERSION
+                : "";
+            const cacheKey = realFile + (presetSalt ? "::" + presetSalt : "");
+            let digest = mediaHashCache.get(cacheKey);
+            if (!digest) {
+              digest = hashFileHex(
+                realFile,
+                stat.size,
+                presetSalt ? presetSalt + "\0" : "",
+              ).slice(0, 20);
+              mediaHashCache.set(cacheKey, digest);
+            }
+            const outExt = needsHeicConvert ? ".webp" : ext;
+            const url = "/blog-assets/" + digest + outExt;
+            assets.set("public" + url, {
+              kind: "media",
+              rel,
+              srcPath: realFile,
+              size: stat.size,
+              atime: stat.atime,
+              mtime: stat.mtime,
+              mtimeMs: stat.mtimeMs,
+              needsHeicConvert,
+              needsVideoOptimize,
+            });
             return url;
           }
-          if (data.cover)
-            data.cover = image(data.cover.replace(/^!\[\[([^|\]]+).*$/, "$1"));
+
+          rewriteFrontmatterMedia(data, resolveMedia);
+
           const body = note.body.replace(
             /!\[\[([^\]|]+)(?:\|([^\]]*))?\]\]|!\[([^\]]*)\]\((<[^>]+>|[^)]+)\)/g,
             (_, wiki, alt, md, ref) =>
-              "![" + (alt || md || "") + "](" + image(wiki || ref) + ")",
+              "![" + (alt || md || "") + "](" + resolveMedia(wiki || ref) + ")",
           );
           if (/!\[\[|!\[[^\]]*\]\[|<img\b/i.test(body))
             throw Error("不支持的图片引用");
@@ -186,6 +350,7 @@ export function sync({ source, dest, dry = false, blockedTerms }) {
       },
       fail,
     );
+
   for (const { key, data, body, assets } of notes) {
     try {
       const text = "---\n" + stringify(data) + "---\n" + links(body, index);
@@ -196,6 +361,7 @@ export function sync({ source, dest, dry = false, blockedTerms }) {
       fail(key, e);
     }
   }
+
   // Only these generated trees belong to sync. Validate all destinations before changing disk.
   const stale = [];
   for (const tree of [
@@ -217,27 +383,173 @@ export function sync({ source, dest, dry = false, blockedTerms }) {
       },
     );
   }
+
   const changes = [];
+  const videoCapBytes = Math.min(
+    DEFAULT_VIDEO_OPTIMIZE_TARGET_CAP_BYTES,
+    maxSyncedAssetBytes,
+  );
   for (const [key, value] of desired) {
     const file = inside(out, key),
       exists = fs.existsSync(file);
-    if (exists && fs.readFileSync(file).equals(value)) {
-      events.push("跳过 " + key);
-      continue;
+    if (Buffer.isBuffer(value)) {
+      if (exists && fs.readFileSync(file).equals(value)) {
+        events.push("跳过 " + key);
+        continue;
+      }
+      events.push((exists ? "更新 " : "新增 ") + key);
+      changes.push({ key, file, value });
+    } else if (value && value.kind === "media") {
+      if (value.needsHeicConvert) {
+        if (exists) {
+          const dstStat = fs.statSync(file);
+          if (dstStat.size > 0 && dstStat.size <= maxSyncedAssetBytes) {
+            events.push("跳过 " + key + "（已命中 WebP 转换缓存）");
+            continue;
+          }
+        }
+        if (dry) {
+          events.push(
+            (exists ? "更新 " : "新增 ") +
+              key +
+              `（需自动 HEIC→WebP 脱敏转换，源 ${formatMiB(value.size)}）`,
+          );
+          continue;
+        }
+        events.push(
+          (exists ? "更新 " : "新增 ") +
+            key +
+            `（自动 HEIC→WebP 脱敏转换，源 ${formatMiB(value.size)}）`,
+        );
+        changes.push({ key, file, value, heicConvert: true });
+      } else if (value.needsVideoOptimize) {
+        if (exists) {
+          const dstStat = fs.statSync(file);
+          if (dstStat.size > 0 && dstStat.size <= maxSyncedAssetBytes) {
+            events.push("跳过 " + key + "（已命中轻量化缓存）");
+            continue;
+          }
+        }
+        if (dry) {
+          events.push(
+            (exists ? "更新 " : "新增 ") +
+              key +
+              `（需自动 Web 轻量化转码，源 ${formatMiB(value.size)}）`,
+          );
+          continue;
+        }
+        events.push(
+          (exists ? "更新 " : "新增 ") +
+            key +
+            `（自动 Web 轻量化转码，源 ${formatMiB(value.size)}）`,
+        );
+        changes.push({ key, file, value, optimize: true });
+      } else {
+        if (exists) {
+          const dstStat = fs.statSync(file);
+          const sameSize = dstStat.size === value.size;
+          const sameMtime = Math.abs(dstStat.mtimeMs - value.mtimeMs) < 1000;
+          if (
+            sameSize &&
+            (sameMtime ||
+              (value.size < LARGE_MEDIA_BYTES
+                ? fs.readFileSync(file).equals(fs.readFileSync(value.srcPath))
+                : true))
+          ) {
+            events.push("跳过 " + key);
+            continue;
+          }
+        }
+        events.push((exists ? "更新 " : "新增 ") + key);
+        changes.push({ key, file, value, optimize: false });
+      }
     }
-    events.push((exists ? "更新 " : "新增 ") + key);
-    changes.push([file, value]);
   }
+
+  // Stage any required HEIC conversions & video optimizations first; fail-closed before touching notes or pruning stale files.
+  const stagedOptimized = [];
+  if (!dry && errors.length === 0) {
+    for (const change of changes) {
+      if (change.heicConvert) {
+        fs.mkdirSync(path.dirname(change.file), { recursive: true });
+        const tmp = change.file + ".tmp.webp";
+        try {
+          if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
+          convertHeic(change.value.srcPath, tmp);
+          const outStat = fs.statSync(tmp);
+          if (outStat.size <= 0 || outStat.size > maxSyncedAssetBytes) {
+            throw Error(
+              `转换后体积超限（${formatMiB(outStat.size)} > ${formatMiB(maxSyncedAssetBytes)}）`,
+            );
+          }
+          change.stagedTmp = tmp;
+          stagedOptimized.push(tmp);
+        } catch (e) {
+          if (fs.existsSync(tmp)) {
+            try {
+              fs.unlinkSync(tmp);
+            } catch {}
+          }
+          fail(change.key, Error("HEIC 转 WebP 失败：" + e.message));
+        }
+        continue;
+      }
+      if (!change.optimize) continue;
+      fs.mkdirSync(path.dirname(change.file), { recursive: true });
+      const tmp = change.file + ".tmp.mp4";
+      try {
+        if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
+        optimizeVideo(change.value.srcPath, tmp, videoCapBytes);
+        const outStat = fs.statSync(tmp);
+        if (outStat.size <= 0 || outStat.size > maxSyncedAssetBytes) {
+          throw Error(
+            `转码后体积超限（${formatMiB(outStat.size)} > ${formatMiB(maxSyncedAssetBytes)}）`,
+          );
+        }
+        change.stagedTmp = tmp;
+        stagedOptimized.push(tmp);
+      } catch (e) {
+        if (fs.existsSync(tmp)) {
+          try {
+            fs.unlinkSync(tmp);
+          } catch {}
+        }
+        fail(change.key, Error("视频轻量化失败：" + e.message));
+      }
+    }
+  }
+
   if (errors.length) {
+    for (const tmp of stagedOptimized) {
+      if (fs.existsSync(tmp)) {
+        try {
+          fs.unlinkSync(tmp);
+        } catch {}
+      }
+    }
     events.push("检测到错误，已暂停清理旧文章及附件");
     stale.length = 0;
+    return { errors, events };
   }
+
   for (const key of stale) events.push("删除 " + key);
   if (!dry) {
-    for (const [file, value] of changes) {
+    for (const change of changes) {
+      const { file, value, stagedTmp } = change;
       fs.mkdirSync(path.dirname(file), { recursive: true });
+      if (stagedTmp) {
+        fs.renameSync(stagedTmp, file);
+        continue;
+      }
       const tmp = file + ".tmp";
-      fs.writeFileSync(tmp, value, { flag: "wx" });
+      if (Buffer.isBuffer(value)) {
+        fs.writeFileSync(tmp, value, { flag: "wx" });
+      } else {
+        fs.copyFileSync(value.srcPath, tmp, fs.constants.COPYFILE_EXCL);
+        try {
+          fs.utimesSync(tmp, value.atime, value.mtime);
+        } catch {}
+      }
       fs.renameSync(tmp, file);
     }
     for (const key of stale) fs.unlinkSync(inside(out, key));

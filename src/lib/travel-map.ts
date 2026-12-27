@@ -24,6 +24,7 @@ export interface RawGroup {
 
 export interface RawTrip {
   year: number;
+  periodLabel?: string;
   countryCode: string;
   country: string;
   places?: RawPlace[];
@@ -48,6 +49,7 @@ export interface NormalizedPlace {
 
 export interface CountryYearDetail {
   year: number;
+  label: string;
   text: string;
   groups?: Array<{ region: string; places: string[] }>;
 }
@@ -128,6 +130,7 @@ export interface TravelMapData {
     wishlistCount: number;
     yearMin: number | null;
     yearMax: number | null;
+    timelineStart: string | null;
     timelineEnd: string | null;
     hasWishlist: boolean;
   };
@@ -385,8 +388,7 @@ export function extractTripPlaces(trip: RawTrip): NormalizedPlace[] {
 }
 
 function joinPlaceNames(names: string[]): string {
-  const hasMidDot = names.some((n) => n.includes("·"));
-  return names.join(hasMidDot ? "、" : " · ");
+  return names.join(" · ");
 }
 
 export function formatTripSegment(trip: RawTrip): string {
@@ -494,8 +496,12 @@ export function buildTravelMapData(
           }
         }
       }
+      const label =
+        entries.find((e) => e.periodLabel?.trim())?.periodLabel?.trim() ||
+        String(year);
       return {
         year,
+        label,
         text: segments.join(" / "),
         groups: groups.length ? groups : undefined,
       };
@@ -579,10 +585,13 @@ export function buildTravelMapData(
 
     const ordered = [...byCountry.values()];
     const allPlaces = ordered.flatMap((b) => b.placeNames);
+    const periodLabel =
+      yearTrips.find((t) => t.periodLabel?.trim())?.periodLabel?.trim() ||
+      String(year);
 
     return {
       key: String(year),
-      label: String(year),
+      label: periodLabel,
       year,
       status: "visited",
       countryCodes: ordered.map((b) => b.code),
@@ -784,6 +793,12 @@ export function buildTravelMapData(
     (c) => c.status === "wishlist",
   ).length;
   const firstTimelineNode = timeline[0];
+  const lastVisitedNode = visitedTimeline[visitedTimeline.length - 1];
+  const timelineStart = lastVisitedNode
+    ? lastVisitedNode.label
+    : yearsDesc.length
+      ? String(yearsDesc[yearsDesc.length - 1])
+      : null;
   const timelineEnd = firstTimelineNode
     ? String(firstTimelineNode.year)
     : yearsDesc[0]
@@ -798,6 +813,7 @@ export function buildTravelMapData(
       wishlistCount,
       yearMin: yearsDesc[yearsDesc.length - 1] ?? null,
       yearMax: yearsDesc[0] ?? null,
+      timelineStart,
       timelineEnd,
       hasWishlist: wishlistCount > 0,
     },

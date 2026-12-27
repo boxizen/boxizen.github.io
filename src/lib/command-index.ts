@@ -1,10 +1,9 @@
 import { getEntry } from "astro:content";
 import {
   PREVIEW_ALL,
-  SHOW_REPRESENTATIVE_WORKS_FALLBACK,
-  SHOW_STUDIO_ARCHIVE_FALLBACK,
   SITE,
   STAGE_LABEL_MAP,
+  WRITING_EMPTY_MESSAGE,
   sections,
 } from "../config/site";
 import { entries, formatFullDate, formatYearMonth } from "../entries";
@@ -47,16 +46,41 @@ function cleanMarkdown(body: string | undefined, max = 220): string {
 }
 
 export async function buildCommandIndex(): Promise<CommandIndexPayload> {
+  const home = await getEntry("pages", "home");
   const about = await getEntry("pages", "about");
+  const works = await getEntry("pages", "works");
   const travel = await getEntry("pages", "travel");
+  const gallery = await getEntry("pages", "gallery");
   const posts = await entries("posts");
   const trips = await entries("trips");
   const projects = await entries("projects");
   const takes = await entries("takes");
 
+  const homeData = home?.data.publish && !home.data.draft ? home.data : null;
+  const worksData = works?.data.publish && !works.data.draft ? works.data : null;
+  const galleryData =
+    gallery?.data.publish && !gallery.data.draft ? gallery.data : null;
+  const worksItems = worksData?.items ?? [];
+  const hasWorks = worksItems.length > 0;
+
   const socials = about?.data.socials ?? [];
   const email = socials.find((s) => s.url.startsWith("mailto:"))?.handle;
   const wechat = socials.find((s) => !s.url && !s.placeholder)?.handle;
+
+  const workKeywords = worksItems
+    .map((w) => `${w.title} ${w.category} ${w.year ?? ""}`)
+    .join(" ");
+
+  const allTravelPlaces =
+    travel?.data.publish && !travel.data.draft && travel.data.trips?.length
+      ? [
+          ...new Set(
+            travel.data.trips.flatMap((t) =>
+              extractTripPlaces(t).map((p) => p.name),
+            ),
+          ),
+        ]
+      : [];
 
   const commands: CommandItem[] = [
     {
@@ -64,28 +88,33 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
       hint: "ASK AI",
       kind: "ask",
       value: "介绍一下 Boxi 的背景、职场经历与个人简介",
-      keywords: "about profile career 简介 介绍 职场 经历 履历 boxi tiktok capcut 剪映 全民k歌 qq音乐 uc浏览器 字节跳动 腾讯 阿里巴巴 tme",
+      keywords:
+        "about profile career 简介 介绍 职场 经历 履历 boxi tiktok capcut 剪映 全民k歌 qq音乐 uc浏览器 字节跳动 腾讯音乐 腾讯 阿里巴巴 tme",
     },
+    ...(hasWorks
+      ? [
+          {
+            label: "问问 AI：Boxi 分享了哪些作品与视频",
+            hint: "ASK AI",
+            kind: "ask" as const,
+            value: "Boxi 分享了哪些小作品和视频",
+            keywords: `works video 作品 视频 吉他 ${workKeywords}`,
+          },
+        ]
+      : []),
     {
-      label: "问问 AI：Obsidian + AI 工作流是怎么搭的",
+      label: "问问 AI：文章洞察会写哪些方向",
       hint: "ASK AI",
       kind: "ask",
-      value: "Obsidian + AI 工作流是怎么搭的",
-      keywords: "obsidian astro agent workflow 工作流 同步 写作",
-    },
-    {
-      label: "问问 AI：聊聊长期理财与持仓原则",
-      hint: "ASK AI",
-      kind: "ask",
-      value: "聊聊长期理财与持仓原则",
-      keywords: "finance 理财 资产 配置 复盘 持仓",
+      value: "Boxi 的文章洞察聚焦哪些方向",
+      keywords: "writing posts 文章 洞察 电商 电商行业 ai 趋势 理财 规划 obsidian",
     },
     {
       label: "问问 AI：Boxi 去过哪些国家和城市",
       hint: "ASK AI",
       kind: "ask",
       value: "Boxi 的旅行足迹去过哪些国家和城市，以及未来有什么计划行程",
-      keywords: "footprints travel map 足迹 国家 城市 世界地图 新西兰 日本 新加坡 泰国 韩国 印尼 中国 瑞士 法国 计划 2027",
+      keywords: `footprints travel map 足迹 国家 城市 世界地图 计划 2027 2017年前 ${allTravelPlaces.join(" ")}`,
     },
     {
       label: "切换工作室明暗主题（Light / Dark）",
@@ -99,37 +128,51 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
       hint: "SECTION",
       kind: "scroll",
       value: "#v7-profile",
-      keywords: "profile 简介 经历 2017",
+      keywords: "profile 简介 经历 职场 腾讯音乐 字节跳动 腾讯 阿里",
     },
-    {
-      label: "跳转：02 做过的项目",
-      hint: "SECTION",
-      kind: "scroll",
-      value: "#v7-works",
-      keywords: "works projects 项目",
-    },
+    ...(hasWorks
+      ? [
+          {
+            label: "跳转：02 一些小作品",
+            hint: "SECTION",
+            kind: "scroll" as const,
+            value: "#v7-works",
+            keywords: `works 作品 视频 音乐 项目 游戏 ${workKeywords}`,
+          },
+        ]
+      : []),
     {
       label: "跳转：03 文章洞察",
       hint: "SECTION",
       kind: "scroll",
       value: "#v7-writing",
-      keywords: "writing posts 文章 洞察",
+      keywords: "writing posts 文章 洞察 电商 ai 趋势 理财 规划",
     },
     {
       label: "跳转：04 我的足迹",
       hint: "FOOTPRINTS",
       kind: "scroll",
       value: "#v7-footprints",
-      keywords: "footprints travel map archive trips family 足迹 地图 世界地图 旅途 亲子 胶片 影像",
-    },
-    {
-      label: "跳转：05 个人工作台",
-      hint: "SYSTEM",
-      kind: "scroll",
-      value: "#v7-system",
-      keywords: "system workbench 工作台",
+      keywords:
+        "footprints travel map archive trips family 足迹 地图 世界地图 旅途 亲子 胶片 影像",
     },
   ];
+
+  // Add direct video jump commands that also switch the editorial stage to the selected track
+  let videoTrackIndex = 0;
+  for (const item of worksItems) {
+    if (item.category === "video" && item.video) {
+      const displayStr = (item.displayLines ?? []).join(" ");
+      commands.push({
+        label: `查看视频：${item.title}${item.year ? `（${item.year}）` : ""}`,
+        hint: "VIDEO",
+        kind: "scroll",
+        value: `#v7-works:${videoTrackIndex}`,
+        keywords: `${item.title} ${displayStr} ${item.subtitle ?? ""} ${item.sessionLabel ?? ""} ${item.tag ?? ""} ${item.year ?? ""} 吉他 演奏 视频 video works`,
+      });
+      videoTrackIndex += 1;
+    }
+  }
 
   // Add visible posts/trips routes (in production mode, only real synced items exist here!)
   for (const post of posts.slice(0, 6)) {
@@ -182,7 +225,7 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
     });
   }
 
-  // Build full-site grounded document index from currently visible content
+  // Build full-site grounded document index from Obsidian-synced pages & content
   const docs: SiteDoc[] = [];
 
   const aboutProse =
@@ -194,7 +237,7 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
     section: "PROFILE",
     title: "个人简介 · Boxi",
     excerpt: aboutProse,
-    keywords: `boxi 个人简介 介绍 自述 背景 代码 小团队 obsidian ai 理财 旅途 生活 ${about?.data.tagline ?? ""}`,
+    keywords: `boxi 个人简介 介绍 自述 背景 阿里 腾讯 字节跳动 资深工程师 系统 思考 动手 记录 ${homeData?.heroSubtitle ?? ""} ${about?.data.tagline ?? ""}`,
     href: "#v7-profile",
   });
 
@@ -223,7 +266,27 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
     });
   }
 
-  if (projects.length > 0) {
+  // 02 / WORKS: index real items from pages/works.md
+  const catLabelMap = new Map(
+    (worksData?.categories ?? []).map((c) => [c.key, `${c.label} ${c.code}`]),
+  );
+  for (const [idx, item] of worksItems.entries()) {
+    const catInfo = catLabelMap.get(item.category) ?? item.category;
+    const metaParts = [item.year, item.duration].filter(Boolean).join(" · ");
+    const displayStr = (item.displayLines ?? []).join(" ");
+    docs.push({
+      id: `work-item-${idx}`,
+      section: "WORKS",
+      title: `${item.title}${metaParts ? `（${metaParts}）` : ""}`,
+      excerpt:
+        item.summary ||
+        `${item.title}${item.subtitle ? `（${item.subtitle}）` : ""}，收录于「一些小作品」（${catInfo}${metaParts ? ` · ${metaParts}` : ""}）。`,
+      keywords: `${item.title} ${displayStr} ${item.subtitle ?? ""} ${item.sessionLabel ?? ""} ${item.tag ?? ""} ${item.category} ${catInfo} ${item.year ?? ""} ${item.duration ?? ""} 作品 视频 吉他 演奏 works`,
+      href: item.url || "#v7-works",
+    });
+  }
+
+  if (PREVIEW_ALL && projects.length > 0) {
     for (const project of projects) {
       const bodySnippet = cleanMarkdown(project.body, 140);
       const highlights = (project.data.highlights ?? []).join("；");
@@ -241,26 +304,16 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
           project.data.period ?? "",
           project.data.role ?? "",
           project.data.ask ?? "",
-          "项目 works",
+          "作品 项目 works",
         ]
           .filter(Boolean)
           .join(" "),
         href: project.data.link || "#v7-works",
       });
     }
-  } else if (SHOW_REPRESENTATIVE_WORKS_FALLBACK) {
-    for (const [idx, w] of SITE.representativeWorks.entries()) {
-      docs.push({
-        id: `work-rep-${idx}`,
-        section: "WORKS",
-        title: w.title,
-        excerpt: w.summary,
-        keywords: `${w.meta} ${w.ask} 项目 works`,
-        href: w.link || "#v7-works",
-      });
-    }
   }
 
+  // 03 / WRITING
   for (const post of posts) {
     const bodySnippet = cleanMarkdown(post.body, 180);
     const excerpt = post.data.summary
@@ -284,7 +337,17 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
     });
   }
 
-  // Index footprints from pages/travel.md
+  const writingNote = homeData?.writingEmptyNote || WRITING_EMPTY_MESSAGE;
+  docs.push({
+    id: "writing-direction",
+    section: "WRITING",
+    title: "文章洞察 · 写作方向",
+    excerpt: writingNote,
+    keywords: `${writingNote} 文章 洞察 电商 电商行业 AI 趋势 理财 理财规划 Obsidian 长文 writing posts`,
+    href: "#v7-writing",
+  });
+
+  // 04 / FOOTPRINTS from pages/travel.md
   if (travel?.data.publish && !travel.data.draft && travel.data.trips?.length) {
     const travelData = buildTravelMapData(
       travel.data.trips,
@@ -296,39 +359,42 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
     const wishlistCountries = Object.values(travelData.countries).filter(
       (c) => c.status === "wishlist",
     );
-    const allCountryNames = visitedCountries.map((c) => c.name).join("、");
-    const wishlistNames = wishlistCountries.map((c) => c.name).join("、");
+    const allCountryNames = visitedCountries.map((c) => c.name).join(" · ");
+    const wishlistNames = wishlistCountries.map((c) => c.name).join(" · ");
+    const startLabel =
+      travelData.stats.timelineStart ||
+      (travelData.stats.yearMin ? String(travelData.stats.yearMin) : "");
     const yearRange =
-      travelData.stats.yearMin && travelData.stats.yearMax
-        ? `${travelData.stats.yearMin}–${travelData.stats.yearMax}`
+      startLabel && travelData.stats.yearMax
+        ? `${startLabel} — ${travelData.stats.yearMax}`
         : "";
-    const allPlaceNames = [
-      ...new Set(
-        travel.data.trips.flatMap((t) =>
-          extractTripPlaces(t).map((p) => p.name),
-        ),
-      ),
-    ];
     const wishlistSummary =
       wishlistCountries.length > 0
         ? ` 另有 ${wishlistCountries.length} 国计划行程：${wishlistCountries
-            .map((c) => `${c.name}（${c.wishlistMonth || c.wishlistYear || "计划"}）`)
-            .join("、")}。`
+            .map(
+              (c) => `${c.name}（${c.wishlistMonth || c.wishlistYear || "计划"}）`,
+            )
+            .join(" · ")}。`
         : "";
 
     docs.push({
       id: "footprints-overview",
       section: "FOOTPRINTS",
-      title: `我的足迹 · ${travelData.stats.countryCount} 个国家、${travelData.stats.placeCount} 处地点${wishlistCountries.length > 0 ? ` · ${wishlistCountries.length} 处计划` : ""}`,
-      excerpt: `${yearRange ? `${yearRange} 年间` : ""}共走过 ${travelData.stats.countryCount} 个国家（${allCountryNames}），累计 ${travelData.stats.placeCount} 处地点。${wishlistSummary}`,
-      keywords: `足迹 旅行 地图 世界地图 国家 城市 时间轴 计划 行程 travel footprints map wishlist ${allCountryNames} ${wishlistNames} ${allPlaceNames.join(" ")}`,
+      title: `我的足迹 · ${travelData.stats.countryCount} 个国家 · ${travelData.stats.placeCount} 处地点${wishlistCountries.length > 0 ? ` · ${wishlistCountries.length} 处计划` : ""}`,
+      excerpt: `${yearRange ? `${yearRange} 期间` : ""}共走过 ${travelData.stats.countryCount} 个国家（${allCountryNames}），累计 ${travelData.stats.placeCount} 处地点。${wishlistSummary}`,
+      keywords: `足迹 旅行 地图 世界地图 国家 城市 时间轴 计划 行程 travel footprints map wishlist ${startLabel} ${allCountryNames} ${wishlistNames} ${allTravelPlaces.join(" ")}`,
       href: "#v7-footprints",
     });
 
     for (const country of visitedCountries) {
-      const yearStr = country.years.join(" / ");
+      const yearLabels = country.yearDetails.map((yd) => yd.label);
+      const yearStr = yearLabels.join(" / ");
       const detailSummary = country.yearDetails
-        .map((yd) => `${yd.year} 年（${yd.text}）`)
+        .map((yd) =>
+          yd.label === String(yd.year)
+            ? `${yd.year} 年（${yd.text}）`
+            : `${yd.label}（${yd.text}）`,
+        )
         .join("；");
       const countryPlaces = [
         ...new Set(
@@ -345,7 +411,7 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
         section: "FOOTPRINTS",
         title: `足迹 · ${country.name}（${yearStr}）`,
         excerpt: `共到访${country.name} ${country.tripCount} 次：${detailSummary}。`,
-        keywords: `${country.name} ${country.code} ${country.years.join(" ")} ${countryPlaces.join(" ")} 足迹 旅行 地图 footprints travel`,
+        keywords: `${country.name} ${country.code} ${yearLabels.join(" ")} ${countryPlaces.join(" ")} 足迹 旅行 地图 footprints travel`,
         href: "#v7-footprints",
       });
     }
@@ -393,16 +459,17 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
       });
     }
   }
-  if (realTripsWithCover.length === 0 && SHOW_STUDIO_ARCHIVE_FALLBACK) {
-    for (const [idx, photo] of SITE.studioArchivePhotos.entries()) {
-      const dup = docs.some((d) => d.title === photo.title);
+  if (realTripsWithCover.length === 0 && galleryData?.photos?.length) {
+    for (const [idx, photo] of galleryData.photos.entries()) {
+      const title = photo.caption || photo.alt || `影像 ${idx + 1}`;
+      const dup = docs.some((d) => d.title === title);
       if (dup) continue;
       docs.push({
         id: `archive-plate-${idx}`,
         section: "ARCHIVE",
-        title: photo.title,
-        excerpt: photo.desc,
-        keywords: `${photo.code} ${photo.alt} 胶片 影像 旅途 亲子 足迹 footprints archive`,
+        title,
+        excerpt: photo.desc || photo.alt || title,
+        keywords: `${photo.meta ?? ""} ${photo.alt ?? ""} ${title} 胶片 影像 旅途 亲子 足迹 footprints archive`,
         href: "#v7-footprints",
       });
     }
@@ -417,17 +484,6 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
       excerpt: bodySnippet,
       keywords: [...(take.data.tags ?? []), "碎片 随笔 takes"].join(" "),
       href: "/takes/",
-    });
-  }
-
-  for (const [idx, row] of SITE.systemRows.entries()) {
-    docs.push({
-      id: `system-${idx}`,
-      section: "SYSTEM",
-      title: `${row.value}（${row.key}）`,
-      excerpt: row.detail,
-      keywords: `${row.key} ${row.value} 工作台 系统 system`,
-      href: "#v7-system",
     });
   }
 

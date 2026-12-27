@@ -35,6 +35,7 @@ const travelGroup = z.object({
 
 const travelTrip = z.object({
   year: z.coerce.number().int(),
+  periodLabel: s.optional(),
   countryCode: s.min(2),
   country: s.min(1),
   places: z.array(travelPlace).optional(),
@@ -66,6 +67,42 @@ const careerItem = z.object({
   summary: s.min(1),
 });
 
+const heroSlideItem = z.object({
+  image: s.min(1),
+  caption: s.optional().default(""),
+  alt: s.optional().default(""),
+});
+
+const galleryPhotoItem = z.object({
+  image: s.min(1),
+  caption: s.optional().default(""),
+  meta: s.optional().default(""),
+  alt: s.optional().default(""),
+  desc: s.optional().default(""),
+});
+
+const workCategoryItem = z.object({
+  key: s.min(1),
+  label: s.min(1),
+  code: s.min(1),
+});
+
+const workEntryItem = z.object({
+  title: s.min(1),
+  displayLines: z.array(s).optional(),
+  category: s.min(1),
+  year: z.union([s, z.number()]).transform(String).optional(),
+  subtitle: s.optional(),
+  sessionLabel: s.optional(),
+  tag: s.optional(),
+  duration: s.optional(),
+  poster: s.optional(),
+  video: s.optional(),
+  audio: s.optional(),
+  url: url.optional(),
+  summary: s.optional(),
+});
+
 function collection<T extends z.ZodRawShape>(name: string, fields: T) {
   return defineCollection({
     loader: glob({
@@ -89,6 +126,14 @@ export const collections = {
     signoff: s.optional(),
     sideQuestTitle: s.optional(),
     sideQuestBody: s.optional(),
+    eyebrow: s.optional(),
+    heroTitleLines: z.array(s).optional(),
+    heroSubtitle: s.optional(),
+    writingEmptyNote: s.optional(),
+    heroSlides: z.array(heroSlideItem).optional(),
+    categories: z.array(workCategoryItem).optional(),
+    items: z.array(workEntryItem).optional(),
+    photos: z.array(galleryPhotoItem).optional(),
     quests: z
       .array(z.object({ time: s, done: b.optional(), text: s }))
       .optional(),

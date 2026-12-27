@@ -52,7 +52,7 @@ career:
     weight: 5.2
     product: 全民 K 歌
     productLogo: wesing
-    company: TME · 腾讯音乐
+    company: 腾讯音乐 · TME
     companyLogo: tme
     summary: 毕业后深耕六年，完成从一线软件工程师到复杂项目与小团队推进的成长。
   - id: qqmusic
@@ -93,4 +93,6 @@ socials:
 updated: 2026-12-27
 ---
 
-我是 Boxi，平日写代码，也和小团队一起把复杂的事做成。工作之外，爱折腾 Obsidian 和 AI 工作流，琢磨省心的长期理财，偶尔在旅途里喘口气。这个主页的想法拖了好几年，如今终于动手，留个安静角落，慢慢记下生活和思考。
+曾任职于阿里、腾讯，现为字节跳动资深工程师。
+
+习惯以思考拆解复杂系统，以动手验证想法，以记录沉淀日常。

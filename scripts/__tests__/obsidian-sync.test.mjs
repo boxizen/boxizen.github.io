@@ -261,3 +261,334 @@ test("pages/travel.md 正常同步 trips/groups 结构并受敏感词门禁保�
     syncedTravel,
   );
 });
+
+test("pages/travel.md 保留 periodLabel 字段（如 2017年前）并正常同步", (t) => {
+  const { write, run, dest } = fixture(t);
+  const travelDoc = [
+    "---",
+    "publish: true",
+    'title: "我的足迹"',
+    "trips:",
+    "  - year: 2016",
+    '    periodLabel: "2017年前"',
+    '    countryCode: "CN"',
+    '    country: "中国"',
+    "    places:",
+    '      - name: "深圳"',
+    "        coords: [114.0579, 22.5431]",
+    '      - name: "哈尔滨"',
+    "        coords: [126.535, 45.8038]",
+    "---",
+    "早期足迹记录。",
+  ].join("\n");
+
+  write("pages/travel.md", travelDoc);
+  const res = run(false);
+  assert.deepEqual(res.errors, []);
+  const synced = fs.readFileSync(
+    dest + "/src/content/pages/travel.md",
+    "utf8",
+  );
+  assert.match(synced, /year:\s*2016/);
+  assert.match(synced, /periodLabel:\s*"?2017年前"?/);
+  assert.match(synced, /深圳/);
+  assert.match(synced, /哈尔滨/);
+});
+
+test("Frontmatter 媒体（图片/视频/音频）同步重写、陈旧清理与越界路径拦截", (t) => {
+  const { write, dir, run, dest } = fixture(t);
+  fs.writeFileSync(dir + "/secret.mp4", "private-video");
+  write("assets/hero/cover.webp", "hero-webp-bytes");
+  write("assets/gallery/shot.webp", "gallery-webp-bytes");
+  write("assets/works/demo-poster.webp", "poster-webp-bytes");
+  write("assets/works/demo.mp4", "mp4-video-bytes");
+  write("assets/works/track.mp3", "mp3-audio-bytes");
+
+  write(
+    "pages/home.md",
+    [
+      "---",
+      "publish: true",
+      'title: "首页配置"',
+      "heroSlides:",
+      '  - image: "../assets/hero/cover.webp"',
+      '    caption: "01 / LIGHT"',
+      "---",
+      "首页配置说明",
+    ].join("\n"),
+  );
+  write(
+    "pages/gallery.md",
+    [
+      "---",
+      "publish: true",
+      'title: "影像画册"',
+      "photos:",
+      '  - image: "../assets/gallery/shot.webp"',
+      '    caption: "海边黄昏"',
+      "---",
+    ].join("\n"),
+  );
+  write(
+    "pages/works.md",
+    [
+      "---",
+      "publish: true",
+      'title: "一些小作品"',
+      "items:",
+      '  - title: "Ebon Coast"',
+      '    category: "video"',
+      '    year: "2022"',
+      '    duration: "03:47"',
+      '    poster: "../assets/works/demo-poster.webp"',
+      '    video: "../assets/works/demo.mp4"',
+      '  - title: "Demo Audio"',
+      '    category: "music"',
+      '    year: "2025"',
+      '    audio: "../assets/works/track.mp3"',
+      "---",
+    ].join("\n"),
+  );
+
+  // 1. Initial sync rewrites all frontmatter media paths into /blog-assets/
+  const first = run(false);
+  assert.deepEqual(first.errors, []);
+  const homeOut = fs.readFileSync(dest + "/src/content/pages/home.md", "utf8");
+  const galleryOut = fs.readFileSync(
+    dest + "/src/content/pages/gallery.md",
+    "utf8",
+  );
+  const worksOut = fs.readFileSync(
+    dest + "/src/content/pages/works.md",
+    "utf8",
+  );
+  assert.match(homeOut, /image:\s*\/blog-assets\/[a-f0-9]{20}\.webp/);
+  assert.match(galleryOut, /image:\s*\/blog-assets\/[a-f0-9]{20}\.webp/);
+  assert.match(worksOut, /poster:\s*\/blog-assets\/[a-f0-9]{20}\.webp/);
+  assert.match(worksOut, /video:\s*\/blog-assets\/[a-f0-9]{20}\.mp4/);
+  assert.match(worksOut, /audio:\s*\/blog-assets\/[a-f0-9]{20}\.mp3/);
+  assert.equal(fs.readdirSync(dest + "/public/blog-assets").length, 5);
+
+  // 2. Second run is idempotent and skips all files
+  const second = run(false);
+  assert.deepEqual(second.errors, []);
+  assert.ok(second.events.every((e) => e.startsWith("跳过 ")));
+
+  // 3. Removing an item from works.md prunes its stale mp4 & webp
+  write(
+    "pages/works.md",
+    [
+      "---",
+      "publish: true",
+      'title: "一些小作品"',
+      "items:",
+      '  - title: "Demo Audio"',
+      '    category: "music"',
+      '    year: "2025"',
+      '    audio: "../assets/works/track.mp3"',
+      "---",
+    ].join("\n"),
+  );
+  const pruned = run(false);
+  assert.deepEqual(pruned.errors, []);
+  assert.equal(
+    pruned.events.filter((e) => e.startsWith("删除 public/blog-assets/")).length,
+    2,
+  );
+  assert.equal(fs.readdirSync(dest + "/public/blog-assets").length, 3);
+
+  // 4. Out-of-bounds traversal or unsupported extension is blocked fail-closed
+  write(
+    "pages/works.md",
+    [
+      "---",
+      "publish: true",
+      'title: "一些小作品"',
+      "items:",
+      '  - title: "Bad Escape"',
+      '    category: "video"',
+      '    video: "../../../secret.mp4"',
+      "---",
+    ].join("\n"),
+  );
+  const escaped = run(false);
+  assert.equal(escaped.errors.length, 1);
+  assert.match(escaped.errors[0], /附件越界或格式不支持/);
+  // Previous valid synced files remain intact (fail-closed)
+  assert.equal(fs.readdirSync(dest + "/public/blog-assets").length, 3);
+});
+
+test("超限大资源触发 fail-closed 体积门禁并保留上一次有效产物", (t) => {
+  const { write, run, dest } = fixture(t);
+  write("assets/works/ok-poster.webp", "small-poster");
+  write(
+    "pages/works.md",
+    [
+      "---",
+      "publish: true",
+      'title: "作品"',
+      "items:",
+      '  - title: "Small"',
+      '    category: "video"',
+      '    poster: "../assets/works/ok-poster.webp"',
+      "---",
+    ].join("\n"),
+  );
+
+  // Seed one valid synced page + asset under a tight 128-byte cap
+  const ok = run(false, {
+    maxSyncedAssetBytes: 128,
+    autoOptimizeVideoThresholdBytes: 64,
+  });
+  assert.deepEqual(ok.errors, []);
+  const prevWorks = fs.readFileSync(dest + "/src/content/pages/works.md", "utf8");
+  const prevAssets = fs.readdirSync(dest + "/public/blog-assets");
+
+  // 1. Oversized non-video asset (> maxSyncedAssetBytes) fails closed and preserves old files
+  write("assets/works/huge.webp", "x".repeat(256));
+  write(
+    "pages/works.md",
+    [
+      "---",
+      "publish: true",
+      'title: "作品"',
+      "items:",
+      '  - title: "Too Big"',
+      '    category: "video"',
+      '    poster: "../assets/works/huge.webp"',
+      "---",
+    ].join("\n"),
+  );
+  const blockedImg = run(false, {
+    maxSyncedAssetBytes: 128,
+    autoOptimizeVideoThresholdBytes: 64,
+  });
+  assert.equal(blockedImg.errors.length, 1);
+  assert.match(blockedImg.errors[0], /附件超过体积上限/);
+  assert.equal(
+    fs.readFileSync(dest + "/src/content/pages/works.md", "utf8"),
+    prevWorks,
+  );
+  assert.deepEqual(fs.readdirSync(dest + "/public/blog-assets"), prevAssets);
+
+  // 2. Oversized MP4 whose optimizer still outputs > maxSyncedAssetBytes fails closed and leaves no tmp file
+  write("assets/works/master.mp4", "v".repeat(256));
+  write(
+    "pages/works.md",
+    [
+      "---",
+      "publish: true",
+      'title: "作品"',
+      "items:",
+      '  - title: "Big Video"',
+      '    category: "video"',
+      '    video: "../assets/works/master.mp4"',
+      "---",
+    ].join("\n"),
+  );
+  const blockedVid = run(false, {
+    maxSyncedAssetBytes: 128,
+    autoOptimizeVideoThresholdBytes: 64,
+    optimizeVideo: (_src, tmpDst) => {
+      fs.writeFileSync(tmpDst, "still-too-large-".repeat(20));
+    },
+  });
+  assert.equal(blockedVid.errors.length, 1);
+  assert.match(blockedVid.errors[0], /转码后体积超限/);
+  assert.equal(
+    fs.readFileSync(dest + "/src/content/pages/works.md", "utf8"),
+    prevWorks,
+  );
+  assert.deepEqual(fs.readdirSync(dest + "/public/blog-assets"), prevAssets);
+
+  // 3. Oversized MP4 whose optimizer succeeds <= maxSyncedAssetBytes is synced & cached on second run
+  let optimizeCalls = 0;
+  const optOk = run(false, {
+    maxSyncedAssetBytes: 128,
+    autoOptimizeVideoThresholdBytes: 64,
+    optimizeVideo: (_src, tmpDst) => {
+      optimizeCalls += 1;
+      fs.writeFileSync(tmpDst, "compact-mp4-data");
+    },
+  });
+  assert.deepEqual(optOk.errors, []);
+  assert.equal(optimizeCalls, 1);
+  assert.equal(fs.readdirSync(dest + "/public/blog-assets").length, 1);
+
+  const cachedRun = run(false, {
+    maxSyncedAssetBytes: 128,
+    autoOptimizeVideoThresholdBytes: 64,
+    optimizeVideo: () => {
+      optimizeCalls += 1;
+    },
+  });
+  assert.deepEqual(cachedRun.errors, []);
+  assert.equal(optimizeCalls, 1);
+  assert.ok(cachedRun.events.some((e) => e.includes("已命中轻量化缓存")));
+});
+
+test("HEIC/HEIF 图片自动转换为脱敏 WebP、重写引用路径、支持缓存跳过与 dry-run 只读", (t) => {
+  const { write, run, dest } = fixture(t);
+  write("assets/hero/photo.heic", "fake-heic-bytes-1");
+  write("assets/gallery/shot.HEIC", "fake-heic-bytes-2");
+  write(
+    "pages/home.md",
+    [
+      "---",
+      "publish: true",
+      'title: "首页配置"',
+      "heroSlides:",
+      '  - image: "../assets/hero/photo.heic"',
+      '    caption: "01 / SOUTH ISLAND"',
+      "---",
+    ].join("\n"),
+  );
+  write(
+    "pages/gallery.md",
+    [
+      "---",
+      "publish: true",
+      'title: "影像画册"',
+      "photos:",
+      '  - image: "../assets/gallery/shot.HEIC"',
+      '    caption: "新西兰实拍"',
+      "---",
+    ].join("\n"),
+  );
+
+  let convertCalls = 0;
+  const mockConvert = (_src, dst) => {
+    convertCalls += 1;
+    fs.writeFileSync(dst, "RIFF-mock-webp-no-exif");
+  };
+
+  // 1. Dry-run never invokes converter or writes files
+  const dryRes = run(true, { convertHeic: mockConvert });
+  assert.deepEqual(dryRes.errors, []);
+  assert.equal(convertCalls, 0);
+  assert.ok(dryRes.events.some((e) => e.includes("需自动 HEIC→WebP 脱敏转换")));
+  assert.deepEqual(fs.readdirSync(dest), []);
+
+  // 2. Real sync converts both .heic / .HEIC into .webp and rewrites frontmatter paths
+  const first = run(false, { convertHeic: mockConvert });
+  assert.deepEqual(first.errors, []);
+  assert.equal(convertCalls, 2);
+  const homeOut = fs.readFileSync(dest + "/src/content/pages/home.md", "utf8");
+  const galleryOut = fs.readFileSync(
+    dest + "/src/content/pages/gallery.md",
+    "utf8",
+  );
+  assert.match(homeOut, /image:\s*\/blog-assets\/[a-f0-9]{20}\.webp/);
+  assert.match(galleryOut, /image:\s*\/blog-assets\/[a-f0-9]{20}\.webp/);
+  assert.ok(!homeOut.includes(".heic"));
+  assert.ok(!galleryOut.includes(".HEIC"));
+  const syncedFiles = fs.readdirSync(dest + "/public/blog-assets");
+  assert.equal(syncedFiles.length, 2);
+  assert.ok(syncedFiles.every((f) => f.endsWith(".webp")));
+
+  // 3. Second run hits WebP conversion cache without re-running converter
+  const second = run(false, { convertHeic: mockConvert });
+  assert.deepEqual(second.errors, []);
+  assert.equal(convertCalls, 2);
+  assert.ok(second.events.some((e) => e.includes("已命中 WebP 转换缓存")));
+});

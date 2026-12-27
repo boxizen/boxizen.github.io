@@ -2,8 +2,73 @@
 publish: true
 title: 我的足迹
 subtitle: 去过的地方
-updated: 2026-12-27
+updated: 2026-12-28
 trips:
+  - year: 2016
+    periodLabel: 2017年前
+    countryCode: CN
+    country: 中国
+    places:
+      - name: 深圳
+        coords:
+          - 114.0579
+          - 22.5431
+      - name: 杭州
+        coords:
+          - 120.1551
+          - 30.2741
+      - name: 哈尔滨
+        coords:
+          - 126.535
+          - 45.8038
+      - name: 牡丹江
+        coords:
+          - 129.6332
+          - 44.5517
+      - name: 江门
+        coords:
+          - 113.0819
+          - 22.5787
+      - name: 上海
+        coords:
+          - 121.4737
+          - 31.2304
+      - name: 香港
+        coords:
+          - 114.1694
+          - 22.3193
+      - name: 广州
+        coords:
+          - 113.2644
+          - 23.1291
+      - name: 桂林
+        coords:
+          - 110.2991
+          - 25.2742
+      - name: 云南
+        coords:
+          - 102.7123
+          - 25.0406
+  - year: 2017
+    countryCode: CN
+    country: 中国
+    places:
+      - name: 杭州
+        coords:
+          - 120.1551
+          - 30.2741
+      - name: 苏州
+        coords:
+          - 120.5853
+          - 31.2989
+      - name: 上海
+        coords:
+          - 121.4737
+          - 31.2304
+      - name: 桐乡
+        coords:
+          - 120.5648
+          - 30.6302
   - year: 2018
     countryCode: JP
     country: 日本
@@ -64,6 +129,22 @@ trips:
         coords:
           - 106.5516
           - 29.563
+  - year: 2023
+    countryCode: CN
+    country: 中国
+    places:
+      - name: 上海
+        coords:
+          - 121.4737
+          - 31.2304
+      - name: 杭州
+        coords:
+          - 120.1551
+          - 30.2741
+      - name: 桐庐
+        coords:
+          - 119.6915
+          - 29.7929
   - year: 2024
     countryCode: TH
     country: 泰国
@@ -112,14 +193,22 @@ trips:
     countryCode: CN
     country: 中国
     places:
-      - name: 上海 · 新江湾
+      - name: 上海
         coords:
-          - 121.506
-          - 31.326
-      - name: 北京 · 清河
+          - 121.4737
+          - 31.2304
+      - name: 北京
         coords:
-          - 116.342
-          - 40.032
+          - 116.4074
+          - 39.9042
+      - name: 杭州
+        coords:
+          - 120.1551
+          - 30.2741
+      - name: 厦门
+        coords:
+          - 118.0894
+          - 24.4798
   - year: 2026
     countryCode: NZ
     country: 新西兰

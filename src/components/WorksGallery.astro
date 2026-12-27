@@ -1,0 +1,628 @@
+---
+export interface WorkCategory {
+  key: string;
+  label: string;
+  code: string;
+}
+
+export interface WorkItem {
+  title: string;
+  displayLines?: string[];
+  category: string;
+  year?: string;
+  subtitle?: string;
+  sessionLabel?: string;
+  tag?: string;
+  duration?: string;
+  poster?: string;
+  video?: string;
+  audio?: string;
+  url?: string;
+  summary?: string;
+}
+
+export interface Props {
+  categories: WorkCategory[];
+  items: WorkItem[];
+}
+
+const { categories = [], items = [] } = Astro.props;
+
+const countByKey = new Map<string, number>();
+for (const item of items) {
+  countByKey.set(item.category, (countByKey.get(item.category) ?? 0) + 1);
+}
+
+const activeCategories: Array<WorkCategory & { count: number }> = [];
+const seenKeys = new Set<string>();
+for (const cat of categories) {
+  const count = countByKey.get(cat.key) ?? 0;
+  if (count > 0) {
+    activeCategories.push({ ...cat, count });
+    seenKeys.add(cat.key);
+  }
+}
+for (const [key, count] of countByKey.entries()) {
+  if (!seenKeys.has(key) && count > 0) {
+    activeCategories.push({
+      key,
+      label: key,
+      code: key.toUpperCase(),
+      count,
+    });
+  }
+}
+
+const showTabs = activeCategories.length >= 2;
+
+function resolveDisplayLines(item: WorkItem): string[] {
+  if (item.displayLines && item.displayLines.length > 0) {
+    return item.displayLines;
+  }
+  const upper = item.title.toUpperCase();
+  const words = upper.split(/\s+/).filter(Boolean);
+  if (words.length >= 2) {
+    return [words[0], `${words[1]}.`];
+  }
+  return [`${upper}.`];
+}
+
+function formatSubtitle(item: WorkItem): string {
+  const parts = [item.year, item.subtitle].filter(Boolean);
+  return parts.join(" · ");
+}
+
+const videoItems = items
+  .filter((i) => i.category === "video" && i.video)
+  .map((item, idx) => ({
+    ...item,
+    videoIdx: idx,
+    num: String(idx + 1).padStart(2, "0"),
+    resolvedLines: resolveDisplayLines(item),
+    resolvedSubtitle: formatSubtitle(item),
+    resolvedSession: item.sessionLabel || "VIDEO SESSION",
+    resolvedTag: item.tag || "VIDEO",
+  }));
+
+const defaultVideo = videoItems[0] ?? null;
+
+// Compute footer year span automatically from configured video years
+const numericYears = videoItems
+  .map((v) => Number.parseInt(String(v.year ?? ""), 10))
+  .filter((n) => Number.isFinite(n));
+const minYear = numericYears.length ? Math.min(...numericYears) : null;
+const maxYear = numericYears.length ? Math.max(...numericYears) : null;
+const baseSessionWord = defaultVideo?.resolvedSession || "GUITAR SESSION";
+const pluralSessionWord =
+  videoItems.length > 1 && !baseSessionWord.endsWith("S")
+    ? `${baseSessionWord}S`
+    : baseSessionWord;
+const footerLeftLabel =
+  minYear && maxYear
+    ? minYear === maxYear
+      ? `${minYear} / ${pluralSessionWord}`
+      : `${minYear} — ${maxYear} / ${pluralSessionWord}`
+    : pluralSessionWord;
+
+const videoClientPayload = JSON.stringify(
+  videoItems.map((v) => ({
+    idx: v.videoIdx,
+    num: v.num,
+    title: v.title,
+    displayLines: v.resolvedLines,
+    subtitle: v.resolvedSubtitle,
+    sessionLabel: v.resolvedSession,
+    tag: v.resolvedTag,
+    year: v.year || "",
+    duration: v.duration || "",
+  })),
+).replace(/</g, "\\u003c");
+
+const gameItems = items.filter((i) => i.category === "game");
+const projectItems = items.filter((i) => i.category === "project");
+const musicItems = items.filter((i) => i.category === "music");
+const otherItems = items.filter(
+  (i) => !["video", "game", "project", "music"].includes(i.category),
+);
+const isGameSingle = gameItems.length === 1;
+---
+
+<div class="wg-wrap" id="wg-root">
+  {
+    showTabs && (
+      <div class="wg-tabs" role="tablist" aria-label="作品分类筛选">
+        <button
+          type="button"
+          class="wg-tab is-active"
+          role="tab"
+          aria-selected="true"
+          data-wg-filter="all"
+        >
+          <span>全部</span>
+          <span class="wg-tab-count">
+            {String(items.length).padStart(2, "0")}
+          </span>
+        </button>
+        {activeCategories.map((cat) => (
+          <button
+            type="button"
+            class="wg-tab"
+            role="tab"
+            aria-selected="false"
+            data-wg-filter={cat.key}
+          >
+            <span>{cat.label}</span>
+            <span class="wg-tab-count">
+              {String(cat.count).padStart(2, "0")}
+            </span>
+          </button>
+        ))}
+      </div>
+    )
+  }
+
+  {
+    defaultVideo && (
+      <div class="wg-editorial" data-wg-group="video" data-wg-cat="video">
+        <!-- Upper 2-Column Editorial Stage (Reference Print Composition) -->
+        <div class="wg-ed-stage">
+          <div class="wg-ed-copy">
+            <div class="wg-ed-mark" aria-hidden="true">
+              <span class="wg-ed-bar" />
+              <span class="wg-ed-dot" />
+            </div>
+
+            <h3 class="wg-ed-title" id="wg-ed-title">
+              {defaultVideo.resolvedLines.map((line) => (
+                <span class="wg-ed-line">{line}</span>
+              ))}
+            </h3>
+
+            <p class="wg-ed-sub" id="wg-ed-sub">
+              {defaultVideo.resolvedSubtitle}
+            </p>
+
+            <button
+              type="button"
+              class="wg-ed-play-link"
+              id="wg-ed-play-btn"
+              aria-label={`播放当前视频：${defaultVideo.title}`}
+            >
+              <span>PLAY SESSION</span>
+              <svg
+                class="wg-ed-play-tri"
+                viewBox="0 0 12 12"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <path d="M3 2.2v7.6L9.8 6 3 2.2z" />
+              </svg>
+            </button>
+          </div>
+
+          <div class="wg-ed-media">
+            <button
+              type="button"
+              class="wg-ed-frame"
+              id="wg-ed-frame"
+              aria-label={`播放视频：${defaultVideo.title}${defaultVideo.year ? `（${defaultVideo.year}）` : ""}${defaultVideo.duration ? `，时长 ${defaultVideo.duration}` : ""}`}
+            >
+              {videoItems.map((v, idx) => (
+                <img
+                  class:list={["wg-ed-poster", { "is-active": idx === 0 }]}
+                  src={v.poster}
+                  alt={v.title}
+                  data-poster-index={idx}
+                  loading="eager"
+                  decoding="async"
+                />
+              ))}
+
+              <!-- Desktop: hidden at rest (pure unobstructed print), reveals on hover/focus via opacity + transform ONLY -->
+              <!-- Touch (@media hover: none): subtle 36px frosted badge at bottom-right 12px -->
+              <span class="wg-play wg-ed-play-badge" aria-hidden="true">
+                <span class="wg-play-layer wg-play-base">
+                  <svg viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M8 5.5v13l10.5-6.5L8 5.5z" />
+                  </svg>
+                </span>
+                <span class="wg-play-layer wg-play-hover">
+                  <svg viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M8 5.5v13l10.5-6.5L8 5.5z" />
+                  </svg>
+                </span>
+              </span>
+            </button>
+
+            <div class="wg-ed-cap">
+              <span class="wg-ed-session" id="wg-ed-session">
+                {defaultVideo.num} / {defaultVideo.resolvedSession}
+              </span>
+              <span class="wg-ed-dot" aria-hidden="true" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom Full-Width 1px Hairline Meta Bar -->
+        <div class="wg-ed-footer">
+          <span class="wg-ed-range">{footerLeftLabel}</span>
+          <span class="wg-ed-meta" id="wg-ed-meta">
+            {[defaultVideo.duration, defaultVideo.resolvedTag]
+              .filter(Boolean)
+              .join(" / ")}
+          </span>
+        </div>
+
+        <!-- Minimalist Swiss 1px Track Index Rows (Hidden when only 1 video) -->
+        {videoItems.length >= 2 && (
+          <div
+            class="wg-track-list"
+            id="wg-track-list"
+            role="list"
+            aria-label="视频曲目索引"
+          >
+            {videoItems.map((v, idx) => {
+              const isActive = idx === 0;
+              return (
+                <button
+                  type="button"
+                  class:list={["wg-track-row", { "is-active": isActive }]}
+                  data-track-index={idx}
+                  aria-pressed={isActive ? "true" : "false"}
+                  aria-label={
+                    isActive
+                      ? `播放：${v.title}（${v.year} · ${v.duration}）`
+                      : `切换到：${v.title}（${v.year} · ${v.duration}）`
+                  }
+                >
+                  <span class="wg-track-left">
+                    <span class="wg-track-num">{v.num}</span>
+                    <span class="wg-track-title">{v.title}</span>
+                  </span>
+                  <span class="wg-track-right">
+                    <span class="wg-track-spec">
+                      {[v.year, v.duration].filter(Boolean).join(" · ")}
+                    </span>
+                    <span class="wg-track-cta" aria-hidden="true">
+                      PLAY ↗
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  {
+    gameItems.length > 0 && (
+      <div
+        class:list={[
+          "wg-video-grid",
+          "wg-sub-group",
+          { "is-single": isGameSingle },
+        ]}
+        data-wg-group="game"
+      >
+        {gameItems.map((item) => {
+          const Tag = item.url ? "a" : "div";
+          return (
+            <Tag
+              class="wg-card wg-game-card"
+              data-wg-cat="game"
+              href={item.url || undefined}
+              target={item.url ? "_blank" : undefined}
+              rel={item.url ? "noopener noreferrer" : undefined}
+            >
+              <span class="wg-thumb">
+                {item.poster && (
+                  <img
+                    class="wg-poster"
+                    src={item.poster}
+                    alt={item.title}
+                    loading="eager"
+                    decoding="async"
+                  />
+                )}
+                {item.url && <span class="wg-dur">PLAY ↗</span>}
+              </span>
+              <span class="wg-meta">
+                <span class="wg-title">{item.title}</span>
+                {item.year && <span class="wg-year">{item.year}</span>}
+              </span>
+            </Tag>
+          );
+        })}
+      </div>
+    )
+  }
+
+  {
+    (projectItems.length > 0 || otherItems.length > 0) && (
+      <div class="wg-list wg-sub-group" data-wg-group="project">
+        {[...projectItems, ...otherItems].map((item) =>
+          item.url ? (
+            <a
+              class="wg-row"
+              data-wg-cat={item.category}
+              href={item.url}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <span class="wg-row-main">
+                <span class="wg-row-title">{item.title}</span>
+                {item.summary && <span class="wg-row-desc">{item.summary}</span>}
+              </span>
+              <span class="wg-row-right">
+                {item.year && <span class="wg-year">{item.year}</span>}
+                <span class="wg-row-arr" aria-hidden="true">
+                  ↗
+                </span>
+              </span>
+            </a>
+          ) : (
+            <div class="wg-row is-static" data-wg-cat={item.category}>
+              <span class="wg-row-main">
+                <span class="wg-row-title">{item.title}</span>
+                {item.summary && <span class="wg-row-desc">{item.summary}</span>}
+              </span>
+              <span class="wg-row-right">
+                {item.year && <span class="wg-year">{item.year}</span>}
+              </span>
+            </div>
+          ),
+        )}
+      </div>
+    )
+  }
+
+  {
+    musicItems.length > 0 && (
+      <div class="wg-list wg-sub-group" data-wg-group="music">
+        {musicItems.map((item, idx) => (
+          <div class="wg-row is-music" data-wg-cat="music">
+            <span class="wg-row-main">
+              <span class="wg-row-title">{item.title}</span>
+              {item.summary && <span class="wg-row-desc">{item.summary}</span>}
+            </span>
+            <span class="wg-row-right">
+              {item.duration && <span class="wg-year">{item.duration}</span>}
+              {item.year && <span class="wg-year">{item.year}</span>}
+              {item.audio && (
+                <button
+                  type="button"
+                  class="wg-audio-btn"
+                  data-audio-src={item.audio}
+                  data-audio-id={`audio-${idx}`}
+                  aria-pressed="false"
+                >
+                  PLAY
+                </button>
+              )}
+            </span>
+          </div>
+        ))}
+        <audio id="wg-audio-player" preload="none" />
+      </div>
+    )
+  }
+</div>
+
+<script
+  type="application/json"
+  id="studio-works-video-data"
+  set:html={videoClientPayload}
+/>
+
+<script is:inline>
+  (function () {
+    var root = document.getElementById("wg-root");
+    if (!root) return;
+
+    // 1. Dynamic category tabs (when >= 2 non-empty categories)
+    var tabs = Array.prototype.slice.call(
+      root.querySelectorAll(".wg-tab[data-wg-filter]"),
+    );
+    var groups = Array.prototype.slice.call(
+      root.querySelectorAll("[data-wg-group]"),
+    );
+    var catItems = Array.prototype.slice.call(
+      root.querySelectorAll("[data-wg-cat]"),
+    );
+
+    if (tabs.length) {
+      tabs.forEach(function (tab) {
+        tab.addEventListener("click", function () {
+          var filter = tab.getAttribute("data-wg-filter") || "all";
+          tabs.forEach(function (t) {
+            var active = t === tab;
+            t.classList.toggle("is-active", active);
+            t.setAttribute("aria-selected", String(active));
+          });
+          catItems.forEach(function (el) {
+            var cat = el.getAttribute("data-wg-cat");
+            el.hidden = filter !== "all" && cat !== filter;
+          });
+          groups.forEach(function (g) {
+            if (g.hasAttribute("data-wg-cat")) return;
+            var visible = g.querySelector("[data-wg-cat]:not([hidden])");
+            g.hidden = !visible;
+          });
+        });
+      });
+    }
+
+    // 2. Editorial single-stage video switcher + VideoLightbox bridge
+    var dataEl = document.getElementById("studio-works-video-data");
+    var titleEl = document.getElementById("wg-ed-title");
+    var subEl = document.getElementById("wg-ed-sub");
+    var sessionEl = document.getElementById("wg-ed-session");
+    var metaEl = document.getElementById("wg-ed-meta");
+    var frameBtn = document.getElementById("wg-ed-frame");
+    var playBtn = document.getElementById("wg-ed-play-btn");
+    var posters = Array.prototype.slice.call(
+      root.querySelectorAll(".wg-ed-poster[data-poster-index]"),
+    );
+    var trackRows = Array.prototype.slice.call(
+      root.querySelectorAll(".wg-track-row[data-track-index]"),
+    );
+
+    var VIDEOS = [];
+    if (dataEl) {
+      try {
+        VIDEOS = JSON.parse(dataEl.textContent || "[]");
+      } catch (e) {
+        VIDEOS = [];
+      }
+    }
+
+    if (VIDEOS.length) {
+      var activeIdx = 0;
+
+      function selectTrack(idx) {
+        if (idx < 0 || idx >= VIDEOS.length) return;
+        activeIdx = idx;
+        var v = VIDEOS[activeIdx];
+
+        if (titleEl) {
+          titleEl.textContent = "";
+          (v.displayLines || [v.title.toUpperCase()]).forEach(function (line) {
+            var span = document.createElement("span");
+            span.className = "wg-ed-line";
+            span.textContent = line;
+            titleEl.appendChild(span);
+          });
+        }
+        if (subEl) subEl.textContent = v.subtitle || "";
+        if (sessionEl) {
+          sessionEl.textContent = v.num + " / " + v.sessionLabel;
+        }
+        if (metaEl) {
+          var metaParts = [];
+          if (v.duration) metaParts.push(v.duration);
+          if (v.tag) metaParts.push(v.tag);
+          metaEl.textContent = metaParts.join(" / ");
+        }
+        if (frameBtn) {
+          frameBtn.setAttribute(
+            "aria-label",
+            "播放视频：" +
+              v.title +
+              (v.year ? "（" + v.year + "）" : "") +
+              (v.duration ? "，时长 " + v.duration : ""),
+          );
+        }
+        if (playBtn) {
+          playBtn.setAttribute("aria-label", "播放当前视频：" + v.title);
+        }
+
+        posters.forEach(function (img, i) {
+          img.classList.toggle("is-active", i === activeIdx);
+        });
+
+        trackRows.forEach(function (row, i) {
+          var hit = i === activeIdx;
+          var item = VIDEOS[i];
+          row.classList.toggle("is-active", hit);
+          row.setAttribute("aria-pressed", String(hit));
+          if (item) {
+            var spec = [item.year, item.duration].filter(Boolean).join(" · ");
+            row.setAttribute(
+              "aria-label",
+              (hit ? "播放：" : "切换到：") +
+                item.title +
+                (spec ? "（" + spec + "）" : ""),
+            );
+          }
+        });
+      }
+
+      function openCurrentVideo(triggerEl) {
+        window.dispatchEvent(
+          new CustomEvent("boxi:open-video", {
+            detail: { index: activeIdx, trigger: triggerEl },
+          }),
+        );
+      }
+
+      if (frameBtn) {
+        frameBtn.addEventListener("click", function () {
+          openCurrentVideo(frameBtn);
+        });
+      }
+      if (playBtn) {
+        playBtn.addEventListener("click", function () {
+          openCurrentVideo(playBtn);
+        });
+      }
+
+      trackRows.forEach(function (row) {
+        row.addEventListener("click", function () {
+          var idx = Number(row.getAttribute("data-track-index") || 0);
+          if (idx === activeIdx) {
+            openCurrentVideo(row);
+          } else {
+            selectTrack(idx);
+          }
+        });
+      });
+
+      // Sync stage when user switches track inside VideoLightbox or via ⌘K
+      window.addEventListener("boxi:video-changed", function (e) {
+        if (e && e.detail && typeof e.detail.index === "number") {
+          selectTrack(e.detail.index);
+        }
+      });
+      window.addEventListener("boxi:select-video", function (e) {
+        if (e && e.detail && typeof e.detail.index === "number") {
+          selectTrack(e.detail.index);
+        }
+      });
+    }
+
+    // 3. Inline audio playback for future music items (lazy load on click)
+    var audio = document.getElementById("wg-audio-player");
+    var audioBtns = Array.prototype.slice.call(
+      root.querySelectorAll(".wg-audio-btn[data-audio-src]"),
+    );
+    if (audio && audioBtns.length) {
+      var activeBtn = null;
+      function resetAudioButtons() {
+        audioBtns.forEach(function (b) {
+          b.textContent = "PLAY";
+          b.classList.remove("is-playing");
+          b.setAttribute("aria-pressed", "false");
+        });
+        activeBtn = null;
+      }
+      audio.addEventListener("ended", resetAudioButtons);
+      audioBtns.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var src = btn.getAttribute("data-audio-src");
+          if (!src) return;
+          if (activeBtn === btn && !audio.paused) {
+            audio.pause();
+            resetAudioButtons();
+            return;
+          }
+          resetAudioButtons();
+          if (audio.getAttribute("src") !== src) {
+            audio.setAttribute("src", src);
+          }
+          activeBtn = btn;
+          btn.textContent = "PAUSE";
+          btn.classList.add("is-playing");
+          btn.setAttribute("aria-pressed", "true");
+          var p = audio.play();
+          if (p && typeof p.catch === "function") {
+            p.catch(function () {
+              resetAudioButtons();
+            });
+          }
+        });
+      });
+    }
+  })();
+</script>

@@ -3,29 +3,47 @@ import { getEntry, render } from "astro:content";
 import StudioLayout from "../layouts/StudioLayout.astro";
 import Hero from "../components/Hero.astro";
 import CareerTimeline from "../components/CareerTimeline.astro";
+import WorksGallery from "../components/WorksGallery.astro";
+import VideoLightbox from "../components/VideoLightbox.astro";
 import IndexRows, { type IndexRowItem } from "../components/IndexRows.astro";
 import TravelMap from "../components/TravelMap.astro";
 import FilmLightbox from "../components/FilmLightbox.astro";
 import { buildTravelMapData } from "../lib/travel-map";
 import {
   PREVIEW_ALL,
-  SHOW_REPRESENTATIVE_WORKS_FALLBACK,
-  SHOW_STUDIO_ARCHIVE_FALLBACK,
   SHOW_WRITING_EMPTY_STATE,
-  SITE,
   STAGE_LABEL_MAP,
   WRITING_EMPTY_MESSAGE,
   type ArchivePhoto,
 } from "../config/site";
 import { entries, formatYearMonth } from "../entries";
 
+const homePage = await getEntry("pages", "home");
+const home =
+  homePage?.data.publish && !homePage.data.draft ? homePage.data : null;
+
 const page = await getEntry("pages", "about");
 if (!page?.data.publish || page.data.draft) {
   throw Error("缺少已发布的 about.md");
 }
-
 const about = page.data;
 const { Content: AboutContent } = await render(page);
+
+const worksPage = await getEntry("pages", "works");
+const works =
+  worksPage?.data.publish && !worksPage.data.draft ? worksPage.data : null;
+const worksCategories = works?.categories ?? [];
+const worksItems = works?.items ?? [];
+const hasWorks = worksItems.length > 0;
+const videoLightboxItems = worksItems
+  .filter((i) => i.category === "video" && Boolean(i.video))
+  .map((i) => ({
+    title: i.title,
+    year: i.year,
+    duration: i.duration,
+    poster: i.poster,
+    video: i.video!,
+  }));
 
 const travelPage = await getEntry("pages", "travel");
 const travelMapData =
@@ -36,40 +54,24 @@ const travelMapData =
       )
     : null;
 
-const syncedProjects = await entries("projects");
+const galleryPage = await getEntry("pages", "gallery");
+const gallery =
+  galleryPage?.data.publish && !galleryPage.data.draft
+    ? galleryPage.data
+    : null;
+
 const syncedPosts = await entries("posts");
 const syncedTrips = await entries("trips");
 
-// 02 / WORKS: prioritize real synced projects; fallback to 4 desensitized representative directions
-const workItems: IndexRowItem[] =
-  syncedProjects.length > 0
-    ? syncedProjects.map((p) => ({
-        title: p.data.title,
-        desc: p.data.summary,
-        meta: (p.data.category || p.data.period || "PROJECT").toUpperCase(),
-        href: p.data.link || undefined,
-        external: Boolean(p.data.link),
-        ask: p.data.ask || `介绍一下 ${p.data.title}`,
-      }))
-    : SHOW_REPRESENTATIVE_WORKS_FALLBACK
-      ? SITE.representativeWorks.map((w) => ({
-          title: w.title,
-          desc: w.summary,
-          meta: w.meta,
-          href: w.link,
-          external: Boolean(w.link),
-          ask: w.ask,
-        }))
-      : [];
-
-// 03 / WRITING: production renders ONLY real synced posts; preview renders curated samples
+// 03 / WRITING: production renders ONLY real synced posts; empty state reads home.md writingEmptyNote
 const postItems: IndexRowItem[] = syncedPosts.slice(0, 6).map((post) => ({
   title: post.data.title,
   meta: formatYearMonth(post.data.date),
   href: `/posts/${encodeURIComponent(post.path)}/`,
 }));
+const writingEmptyText = home?.writingEmptyNote || WRITING_EMPTY_MESSAGE;
 
-// 04-05 / ARCHIVE: prioritize real synced trips with cover images; fallback to 4 vetted 35mm plates
+// 04 / ARCHIVE GALLERY: prioritize real synced trips with covers; otherwise 100% driven by pages/gallery.md
 const realTripPhotos: ArchivePhoto[] = syncedTrips
   .filter((t) => !t.sample && Boolean(t.data.cover))
   .slice(0, 4)
@@ -82,25 +84,34 @@ const realTripPhotos: ArchivePhoto[] = syncedTrips
     href: `/trips/${encodeURIComponent(t.path)}/`,
   }));
 
+const configuredGalleryPhotos: ArchivePhoto[] = (gallery?.photos ?? []).map(
+  (photo, idx) => {
+    const previewTrip =
+      PREVIEW_ALL && idx < syncedTrips.length ? syncedTrips[idx] : null;
+    return {
+      src: photo.image,
+      alt: photo.alt || photo.caption || "",
+      title: photo.caption || "",
+      code: photo.meta || `${String(idx + 1).padStart(2, "0")} / GALLERY`,
+      desc: photo.desc || photo.alt || "",
+      href: previewTrip
+        ? `/trips/${encodeURIComponent(previewTrip.path)}/`
+        : undefined,
+    };
+  },
+);
+
 const archivePhotos: ArchivePhoto[] =
-  realTripPhotos.length > 0
-    ? realTripPhotos
-    : SHOW_STUDIO_ARCHIVE_FALLBACK
-      ? SITE.studioArchivePhotos.map((photo, idx) => {
-          const previewTrip =
-            PREVIEW_ALL && idx < syncedTrips.length ? syncedTrips[idx] : null;
-          return {
-            ...photo,
-            href: previewTrip
-              ? `/trips/${encodeURIComponent(previewTrip.path)}/`
-              : undefined,
-          };
-        })
-      : [];
+  realTripPhotos.length > 0 ? realTripPhotos : configuredGalleryPhotos;
 ---
 
-<StudioLayout current="home" isHome={true}>
-  <Hero />
+<StudioLayout isHome={true} hasWorks={hasWorks}>
+  <Hero
+    eyebrow={home?.eyebrow}
+    titleLines={home?.heroTitleLines}
+    subtitle={home?.heroSubtitle}
+    slides={home?.heroSlides ?? []}
+  />
 
   <!-- 01. 个人简介（动态读取 src/content/pages/about.md） -->
   <section class="band reveal" id="v7-profile">
@@ -126,20 +137,22 @@ const archivePhotos: ArchivePhoto[] =
     </div>
   </section>
 
-  <!-- 02. 做过的项目 -->
-  <section class="band reveal" id="v7-works">
-    <div class="band-label">
-      02 / WORKS<strong>做过的项目</strong>
-      {
-        PREVIEW_ALL && (
-          <a class="band-more" href="/projects/">
-            ALL PROJECTS ↗
-          </a>
-        )
-      }
-    </div>
-    <IndexRows items={workItems} />
-  </section>
+  <!-- 02. 一些小作品（100% 读取 src/content/pages/works.md，全空自动隐藏） -->
+  {
+    hasWorks && (
+      <section class="band reveal" id="v7-works">
+        <div class="band-label">
+          02 / WORKS<strong>一些小作品</strong>
+          {PREVIEW_ALL && (
+            <a class="band-more" href="/projects/">
+              ALL WORKS ↗
+            </a>
+          )}
+        </div>
+        <WorksGallery categories={worksCategories} items={worksItems} />
+      </section>
+    )
+  }
 
   <!-- 03. 文章洞察 -->
   <section class="band reveal" id="v7-writing">
@@ -159,7 +172,7 @@ const archivePhotos: ArchivePhoto[] =
       ) : (
         SHOW_WRITING_EMPTY_STATE && (
           <div class="writing-empty">
-            <p class="writing-empty-text">{WRITING_EMPTY_MESSAGE}</p>
+            <p class="writing-empty-text">{writingEmptyText}</p>
             <span class="writing-empty-code">00 / OBSIDIAN SYNC</span>
           </div>
         )
@@ -167,7 +180,7 @@ const archivePhotos: ArchivePhoto[] =
     }
   </section>
 
-  <!-- 04. 我的足迹（交互式矢量世界地图 + 横向时间轴 + 35mm 胶片画册） -->
+  <!-- 04. 我的足迹（交互式矢量世界地图 + 横向时间轴 + pages/gallery.md 35mm 画册） -->
   {
     (travelMapData || archivePhotos.length > 0) && (
       <section class="band reveal" id="v7-footprints">
@@ -197,6 +210,7 @@ const archivePhotos: ArchivePhoto[] =
                         <img
                           src={photo.src}
                           alt={photo.alt}
+                          loading="eager"
                           decoding="async"
                         />
                       </div>
@@ -215,38 +229,14 @@ const archivePhotos: ArchivePhoto[] =
     )
   }
 
-  <!-- 05. 个人工作台 -->
-  <section class="band reveal" id="v7-system">
-    <div class="band-label">
-      05 / SYSTEM<strong>
-        个人工作台 <span class="sys-dot" title="系统在线"></span>
-      </strong>
-    </div>
-    <div class="sys-table" id="sys-table">
-      {
-        SITE.systemRows.map((row) => (
-          <div class="sys-row">
-            <button
-              class="sys-trigger"
-              type="button"
-              aria-expanded="false"
-            >
-              <span class="sys-k">{row.key}</span>
-              <span class="sys-v">{row.value}</span>
-              <span class="sys-plus" aria-hidden="true">
-                +
-              </span>
-            </button>
-            <div class="sys-fold">
-              <div class="sys-fold-inner">
-                <div class="sys-more">{row.detail}</div>
-              </div>
-            </div>
-          </div>
-        ))
-      }
-    </div>
-  </section>
-
-  <FilmLightbox slot="overlay" photos={archivePhotos} />
+  {
+    videoLightboxItems.length > 0 && (
+      <VideoLightbox slot="overlay" videos={videoLightboxItems} />
+    )
+  }
+  {
+    archivePhotos.length > 0 && (
+      <FilmLightbox slot="overlay" photos={archivePhotos} />
+    )
+  }
 </StudioLayout>

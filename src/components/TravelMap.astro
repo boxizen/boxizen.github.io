@@ -23,18 +23,20 @@ const interactivePaths = paths.filter((p) => p.status !== "default");
 const visitedIndex = countryIndex.filter((c) => c.status === "visited");
 const wishlistIndex = countryIndex.filter((c) => c.status === "wishlist");
 
+const startSpan =
+  stats.timelineStart || (stats.yearMin ? String(stats.yearMin) : "");
 const endSpan = stats.timelineEnd || (stats.yearMax ? String(stats.yearMax) : "");
 const yearSpanReverse =
-  stats.yearMin && endSpan
-    ? String(stats.yearMin) === endSpan
-      ? String(stats.yearMin)
-      : `${endSpan} — ${stats.yearMin}`
+  startSpan && endSpan
+    ? startSpan === endSpan
+      ? startSpan
+      : `${endSpan} — ${startSpan}`
     : "";
 const yearSpanAsc =
-  stats.yearMin && endSpan
-    ? String(stats.yearMin) === endSpan
-      ? String(stats.yearMin)
-      : `${stats.yearMin} — ${endSpan}`
+  startSpan && endSpan
+    ? startSpan === endSpan
+      ? startSpan
+      : `${startSpan} — ${endSpan}`
     : "";
 
 const allCardSummary = `${stats.countryCount} 个国家`;
@@ -496,7 +498,7 @@ const clientPayload = JSON.stringify({
             createEl(
               "span",
               compact ? "fp-pop-year" : "fp-detail-key",
-              String(yd.year),
+              yd.label || String(yd.year),
             ),
           );
           if (yd.groups && yd.groups.length) {

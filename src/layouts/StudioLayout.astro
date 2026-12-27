@@ -3,6 +3,7 @@ import "@fontsource/inter/latin-400.css";
 import "@fontsource/inter/latin-500.css";
 import "@fontsource/inter/latin-600.css";
 import "@fontsource/inter/latin-700.css";
+import "@fontsource/inter/latin-800.css";
 import "../styles/studio.css";
 import { getEntry } from "astro:content";
 import Masthead from "../components/Masthead.astro";
@@ -14,15 +15,17 @@ import { buildCommandIndex } from "../lib/command-index";
 export interface Props {
   title?: string;
   description?: string;
-  current?: "home" | "works" | "writing" | "footprints" | "system";
+  current?: "profile" | "works" | "writing" | "footprints";
   isHome?: boolean;
+  hasWorks?: boolean;
 }
 
 const {
   title = SITE.defaultTitle,
   description = SITE.defaultDescription,
-  current = "home",
+  current,
   isHome = false,
+  hasWorks = true,
 } = Astro.props;
 
 const about = await getEntry("pages", "about");
@@ -54,7 +57,7 @@ const commandIndex = await buildCommandIndex();
     <div class="v7-root" id="v7-root">
       <div class="read-progress" id="read-progress" aria-hidden="true"></div>
       <div class="v7-page">
-        <Masthead current={current} isHome={isHome} />
+        <Masthead current={current} isHome={isHome} hasWorks={hasWorks} />
         <main>
           <slot />
         </main>
@@ -342,26 +345,7 @@ const commandIndex = await buildCommandIndex();
             showHero(heroIdx + 1);
           });
 
-        // 5. Quiet Inline Accordion in 05 System
-        var sysRows = document.querySelectorAll("#sys-table .sys-row");
-        sysRows.forEach(function (row) {
-          var trigger = row.querySelector(".sys-trigger");
-          if (!trigger) return;
-          trigger.addEventListener("click", function () {
-            var wasOpen = row.classList.contains("is-open");
-            sysRows.forEach(function (r) {
-              r.classList.remove("is-open");
-              var t = r.querySelector(".sys-trigger");
-              if (t) t.setAttribute("aria-expanded", "false");
-            });
-            if (!wasOpen) {
-              row.classList.add("is-open");
-              trigger.setAttribute("aria-expanded", "true");
-            }
-          });
-        });
-
-        // 6. Darkroom Film Lightbox
+        // 5. Darkroom Film Lightbox
         var lbDataEl = document.getElementById("studio-lightbox-data");
         var lbBackdrop = document.getElementById("lb-backdrop");
         var lbImg = document.getElementById("lb-img");
@@ -665,11 +649,21 @@ const commandIndex = await buildCommandIndex();
             return false;
           }
           if (item.kind === "scroll") {
-            var target = document.querySelector(item.value);
+            var parts = String(item.value || "").split(":");
+            var sel = parts[0];
+            var trackIdx = parts.length > 1 ? Number(parts[1]) : NaN;
+            var target = document.querySelector(sel);
             if (target) {
+              if (!isNaN(trackIdx)) {
+                window.dispatchEvent(
+                  new CustomEvent("boxi:select-video", {
+                    detail: { index: trackIdx },
+                  }),
+                );
+              }
               target.scrollIntoView({ behavior: "smooth" });
             } else {
-              window.location.href = "/" + item.value;
+              window.location.href = "/" + sel;
             }
             return false;
           }

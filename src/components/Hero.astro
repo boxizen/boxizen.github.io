@@ -1,20 +1,61 @@
 ---
 import { SITE } from "../config/site";
 
-const slides = SITE.heroSlides;
+export interface HeroSlideProp {
+  image: string;
+  caption?: string;
+  alt?: string;
+}
+
+export interface Props {
+  eyebrow?: string;
+  titleLines?: string[];
+  subtitle?: string;
+  slides?: HeroSlideProp[];
+}
+
+const {
+  eyebrow = SITE.eyebrow,
+  titleLines = ["所见、所思", "和一些小作品"],
+  subtitle = SITE.heroSub,
+  slides = [],
+} = Astro.props;
+
+const safeLines =
+  titleLines.length > 0 ? titleLines : ["所见、所思", "和一些小作品"];
+const hasSlides = slides.length > 0;
+const showSlideArrows = slides.length > 1;
 ---
 
-<section class="hero" id="top">
+<section class:list={["hero", { "hero-text-only": !hasSlides }]} id="top">
   <div>
-    <p class="hero-eyebrow hero-stagger" style="--stagger-i: 0">
-      {SITE.eyebrow}
-    </p>
+    {
+      eyebrow && (
+        <p class="hero-eyebrow hero-stagger" style="--stagger-i: 0">
+          {eyebrow}
+        </p>
+      )
+    }
     <h1 class="hero-h1 hero-stagger" style="--stagger-i: 1">
-      所见、所思<br />和一些小作品<span class="hero-period">。</span>
+      {
+        safeLines.map((line, idx) => (
+          <>
+            {idx > 0 && <br />}
+            {line}
+            {idx === safeLines.length - 1 && (
+              <span class="hero-period">。</span>
+            )}
+          </>
+        ))
+      }
     </h1>
-    <p class="hero-sub hero-stagger" style="--stagger-i: 2">
-      {SITE.heroSub}
-    </p>
+    {
+      subtitle && (
+        <p class="hero-sub hero-stagger" style="--stagger-i: 2">
+          {subtitle}
+        </p>
+      )
+    }
     <div class="hero-actions hero-stagger" style="--stagger-i: 3">
       <a class="btn-solid btn-magnetic" href="#v7-profile" data-magnetic>
         <span>了解更多</span>
@@ -26,30 +67,47 @@ const slides = SITE.heroSlides;
     </div>
   </div>
 
-  <div class="hero-media hero-stagger" style="--stagger-i: 4">
-    <div class="hero-stage" id="hero-stage">
-      {
-        slides.map((slide, idx) => (
-          <img
-            class:list={["hero-img", { "is-active": idx === 0 }]}
-            src={slide.src}
-            alt={slide.alt}
-            data-caption={slide.caption}
-            decoding="async"
-          />
-        ))
-      }
-    </div>
-    <div class="hero-cap-bar">
-      <span id="hero-cap">{slides[0]?.caption}</span>
-      <span class="s-arrows">
-        <button type="button" class="s-arrow" id="hero-prev" aria-label="上一张"
-          >&lt;</button
-        >
-        <button type="button" class="s-arrow" id="hero-next" aria-label="下一张"
-          >&gt;</button
-        >
-      </span>
-    </div>
-  </div>
+  {
+    hasSlides && (
+      <div class="hero-media hero-stagger" style="--stagger-i: 4">
+        <div class="hero-stage" id="hero-stage">
+          {slides.map((slide, idx) => (
+            <img
+              class:list={["hero-img", { "is-active": idx === 0 }]}
+              src={slide.image}
+              alt={slide.alt || slide.caption || ""}
+              data-caption={slide.caption || ""}
+              loading="eager"
+              decoding="async"
+            />
+          ))}
+        </div>
+        {(slides[0]?.caption || showSlideArrows) && (
+          <div class="hero-cap-bar">
+            <span id="hero-cap">{slides[0]?.caption || ""}</span>
+            {showSlideArrows && (
+              <span class="s-arrows">
+                <button
+                  type="button"
+                  class="s-arrow"
+                  id="hero-prev"
+                  aria-label="上一张"
+                >
+                  &lt;
+                </button>
+                <button
+                  type="button"
+                  class="s-arrow"
+                  id="hero-next"
+                  aria-label="下一张"
+                >
+                  &gt;
+                </button>
+              </span>
+            )}
+          </div>
+        )}
+      </div>
+    )
+  }
 </section>

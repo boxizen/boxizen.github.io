@@ -21,25 +21,8 @@ const { items } = Astro.props;
 
 // Cards render in reverse-chronological order (newest -> oldest, matching about.md)
 const cards = items;
-// Proportional overview bar renders left-to-right chronologically (2015 -> NOW)
-const segments = [...items].reverse();
 
 const defaultItem = cards.find((c) => c.current) ?? cards[0];
-
-const segDotColor: Record<string, string> = {
-  uc: "var(--ct-seg-uc)",
-  qqmusic: "var(--ct-seg-qqmusic)",
-  wesing: "var(--ct-seg-wesing)",
-  capcut: "var(--ct-seg-capcut)",
-  tiktok: "var(--ct-seg-tiktok)",
-};
-
-function getSegLabel(item: CareerItem): string {
-  if (item.id === "wesing") return `${item.product} · 6年`;
-  if (item.id === "capcut") return item.product;
-  if (item.id === "tiktok") return `${item.product} · NOW`;
-  return item.shortLabel;
-}
 
 const clientPayload = JSON.stringify(
   Object.fromEntries(
@@ -60,58 +43,7 @@ const clientPayload = JSON.stringify(
 ---
 
 <div class="ct-wrap" id="ct-root">
-  <!-- 1. Overview Eyebrow + Proportional Career Span Bar -->
-  <div class="ct-eyebrow">
-    <p class="ct-stats">
-      <span class="ct-stat-num">10+</span> 年工程一线
-      <span class="ct-stat-sep" aria-hidden="true">·</span>
-      <span class="ct-stat-num">{cards.length}</span> 款国民级产品
-    </p>
-    <span class="ct-span-label">2015 — NOW</span>
-  </div>
-
-  <div class="ct-overview">
-    <div class="ct-ov-years" aria-hidden="true">
-      <span>2015</span>
-      <span>2017</span>
-      <span>2023</span>
-      <span>2025 — NOW</span>
-    </div>
-    <div
-      class="ct-ov-track"
-      id="ct-ov-track"
-      role="group"
-      aria-label="职场时间跨度比例概览"
-    >
-      {
-        segments.map((item) => {
-          const isActive = item.id === defaultItem?.id;
-          return (
-            <button
-              type="button"
-              class:list={[
-                "ct-ov-seg",
-                {
-                  "is-current": Boolean(item.current),
-                  "is-active": isActive,
-                },
-              ]}
-              data-career-id={item.id}
-              style={`flex: ${item.weight}; --seg-color: ${segDotColor[item.id] ?? "var(--c-fp-muted)"}`}
-              aria-pressed={isActive ? "true" : "false"}
-              title={`${item.period} ${item.company} · ${item.product}`}
-            >
-              <span class="ct-ov-dot" aria-hidden="true" />
-              <span class="ct-ov-lbl ct-ov-lbl-full">{getSegLabel(item)}</span>
-              <span class="ct-ov-lbl ct-ov-lbl-short">{item.shortLabel}</span>
-            </button>
-          );
-        })
-      }
-    </div>
-  </div>
-
-  <!-- 2. Reverse-Chronological Dual-Logo Horizontal Timeline -->
+  <!-- 1. Reverse-Chronological Dual-Logo Horizontal Timeline -->
   <div class="ct-tl-wrap" id="ct-tl-wrap">
     <div class="ct-tl-head">
       <span class="ct-tl-kicker">TIMELINE · 2025 — 2015</span>
@@ -282,7 +214,7 @@ const clientPayload = JSON.stringify(
     </div>
   </div>
 
-  <!-- 3. Borderless Fixed-Height Detail Strip Below Timeline (0 Upward Push) -->
+  <!-- 2. Borderless Fixed-Height Detail Strip Below Timeline (0 Upward Push) -->
   {
     defaultItem && (
       <div class="ct-detail" id="ct-detail" aria-live="polite">
@@ -330,9 +262,6 @@ const clientPayload = JSON.stringify(
       return;
     }
 
-    var segs = Array.prototype.slice.call(
-      root.querySelectorAll(".ct-ov-seg[data-career-id]"),
-    );
     var cards = Array.prototype.slice.call(
       track.querySelectorAll(".ct-card[data-career-id]"),
     );
@@ -368,12 +297,6 @@ const clientPayload = JSON.stringify(
       var item = DATA[id];
       if (!item) return;
 
-      segs.forEach(function (seg) {
-        var hit = seg.getAttribute("data-career-id") === id;
-        seg.classList.toggle("is-active", hit);
-        seg.setAttribute("aria-pressed", String(hit));
-      });
-
       cards.forEach(function (card) {
         var hit = card.getAttribute("data-career-id") === id;
         card.classList.toggle("is-active", hit);
@@ -388,18 +311,6 @@ const clientPayload = JSON.stringify(
       if (detDesc) detDesc.textContent = item.summary;
     }
 
-    segs.forEach(function (seg) {
-      var id = seg.getAttribute("data-career-id");
-      if (!id) return;
-      seg.addEventListener("pointerenter", function (e) {
-        if (!canHover || e.pointerType === "touch") return;
-        activate(id, false);
-      });
-      seg.addEventListener("click", function () {
-        activate(id, true);
-      });
-    });
-
     var dragMoved = false;
 
     cards.forEach(function (card) {
@@ -411,7 +322,7 @@ const clientPayload = JSON.stringify(
       });
       card.addEventListener("click", function () {
         if (dragMoved) return;
-        activate(id, false);
+        activate(id, true);
       });
     });
 
