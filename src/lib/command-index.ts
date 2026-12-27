@@ -1,6 +1,13 @@
 import { getEntry } from "astro:content";
-import { PREVIEW_ALL, SITE, sections } from "../config/site";
-import { entries } from "../entries";
+import {
+  PREVIEW_ALL,
+  SHOW_REPRESENTATIVE_WORKS_FALLBACK,
+  SHOW_STUDIO_ARCHIVE_FALLBACK,
+  SITE,
+  STAGE_LABEL_MAP,
+  sections,
+} from "../config/site";
+import { entries, formatFullDate, formatYearMonth } from "../entries";
 
 export interface CommandItem {
   label: string;
@@ -10,25 +17,29 @@ export interface CommandItem {
   keywords?: string;
 }
 
-export interface KnowledgeEntry {
+export interface SiteDoc {
   id: string;
-  keywords: string[];
-  answer: string;
+  section: string;
+  title: string;
+  excerpt: string;
+  keywords: string;
+  href?: string;
 }
 
 export interface CommandIndexPayload {
   commands: CommandItem[];
-  kb: KnowledgeEntry[];
+  docs: SiteDoc[];
   fallbackAnswer: string;
 }
 
-function summarizeBody(body: string | undefined, max = 140): string {
+function cleanMarkdown(body: string | undefined, max = 220): string {
   if (!body) return "";
   const clean = body
     .replace(/```[\s\S]*?```/g, " ")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+    .replace(/<[^>]+>/g, " ")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/[#>*`|_-]+/g, " ")
+    .replace(/[#>*`|]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
   return clean.length > max ? clean.slice(0, max) + "…" : clean;
@@ -39,6 +50,7 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
   const posts = await entries("posts");
   const trips = await entries("trips");
   const projects = await entries("projects");
+  const takes = await entries("takes");
 
   const socials = about?.data.socials ?? [];
   const email = socials.find((s) => s.url.startsWith("mailto:"))?.handle;
@@ -49,7 +61,7 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
       label: "问问 AI：介绍一下 Edwiin",
       hint: "ASK AI",
       kind: "ask",
-      value: "介绍一下 Edwiin",
+      value: "介绍一下 Edwiin 的背景与个人简介",
       keywords: "about profile 简介 介绍 edwiin",
     },
     {
@@ -161,76 +173,163 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
     });
   }
 
+  // Build full-site grounded document index from currently visible content
+  const docs: SiteDoc[] = [];
+
   const aboutProse =
-    summarizeBody(about?.body, 180) ||
-    "Edwiin 是一位深耕一线软件工程与小团队协作的长期主义者。白天面向复杂系统交付，工作之外搭建 Obsidian 与 AI 工作流、坚持克制低频的长期理财，并在旅途与家庭陪伴里保持生活松弛感。";
+    cleanMarkdown(about?.body, 260) ||
+    `${SITE.heroTitleLines.join("")}。${SITE.heroSubtitle}`;
 
-  const kb: KnowledgeEntry[] = [
-    {
-      id: "obsidian",
-      keywords: ["obsidian", "写作", "主页", "同步", "astro", "静态"],
-      answer:
-        "Obsidian → Web 自动化写作流以本地公开目录为单一写作源，严格执行显式白名单与隐私脱敏校验，同步附件与工作室视觉资产完全隔离，本地预览确认后再推送构建至 GitHub Pages。",
-    },
-    {
-      id: "agent",
-      keywords: ["agent", "协作", "工作台", "ai", "智能体", "杠杆"],
-      answer:
-        "多角色 AI Agent 工作台将个人目标拆解为总控、设计、写作、工程与独立验收五个协作节点，用清晰契约替代零散聊天，把重复琐碎交给系统，把时间留给关键判断。",
-    },
-    {
-      id: "finance",
-      keywords: ["理财", "资产", "复盘", "配置", "持仓", "再平衡"],
-      answer:
-        "关于长期理财，Edwiin 坚持「少操作、重持仓体验」：先守住现金流与风险预算底线，再围绕清晰的大类配置框架低频再平衡，远离短期市场情绪噪音。",
-    },
-    {
-      id: "engineering",
-      keywords: ["团队", "工程", "语义", "指标", "工具", "代码"],
-      answer:
-        "一线工程与带小团队的经验可以归结为三点：先对齐问题边界与验收标准、把高频重复沉淀成可靠工具链、在关键技术权衡上保持克制与长期可维护性。",
-    },
-    {
-      id: "profile",
-      keywords: ["edwiin", "介绍", "是谁", "简介", "生活", "旅途", "亲子"],
-      answer: aboutProse,
-    },
-  ];
+  docs.push({
+    id: "profile-about",
+    section: "PROFILE",
+    title: "个人简介 · Edwiin",
+    excerpt: aboutProse,
+    keywords: `edwiin 个人简介 介绍 自述 背景 代码 小团队 obsidian ai 理财 旅途 生活 ${about?.data.tagline ?? ""}`,
+    href: "#v7-profile",
+  });
 
-  // Index visible articles & projects so questions about specific visible entries get grounded summaries
+  for (const [idx, q] of (about?.data.quests ?? []).entries()) {
+    const label = STAGE_LABEL_MAP[q.time] ?? q.time;
+    docs.push({
+      id: `timeline-${idx}`,
+      section: "TIMELINE",
+      title: `阶段历程 · ${label}`,
+      excerpt: q.text,
+      keywords: `${label} ${q.time} 经历 时间线 成长`,
+      href: "#v7-profile",
+    });
+  }
+
+  if (projects.length > 0) {
+    for (const project of projects) {
+      const bodySnippet = cleanMarkdown(project.body, 140);
+      const highlights = (project.data.highlights ?? []).join("；");
+      const excerpt = [project.data.summary, bodySnippet, highlights]
+        .filter(Boolean)
+        .join(" ")
+        .slice(0, 220);
+      docs.push({
+        id: `work-${project.path}`,
+        section: "WORKS",
+        title: project.data.title,
+        excerpt,
+        keywords: [
+          project.data.category ?? "",
+          project.data.period ?? "",
+          project.data.role ?? "",
+          project.data.ask ?? "",
+          "项目 works",
+        ]
+          .filter(Boolean)
+          .join(" "),
+        href: project.data.link || "#v7-works",
+      });
+    }
+  } else if (SHOW_REPRESENTATIVE_WORKS_FALLBACK) {
+    for (const [idx, w] of SITE.representativeWorks.entries()) {
+      docs.push({
+        id: `work-rep-${idx}`,
+        section: "WORKS",
+        title: w.title,
+        excerpt: w.summary,
+        keywords: `${w.meta} ${w.ask} 项目 works`,
+        href: w.link || "#v7-works",
+      });
+    }
+  }
+
   for (const post of posts) {
-    const excerpt = post.data.summary || summarizeBody(post.body, 130);
-    kb.unshift({
+    const bodySnippet = cleanMarkdown(post.body, 180);
+    const excerpt = post.data.summary
+      ? `${post.data.summary}${bodySnippet ? " " + bodySnippet.slice(0, 120) : ""}`
+      : bodySnippet;
+    docs.push({
       id: `post-${post.path}`,
-      keywords: [post.data.title, post.data.category, post.path].filter(
-        Boolean,
-      ) as string[],
-      answer: `《${post.data.title}》（${post.data.category}）：${excerpt}`,
-    });
-  }
-  for (const project of projects) {
-    const excerpt = project.data.summary || summarizeBody(project.body, 130);
-    kb.unshift({
-      id: `project-${project.path}`,
+      section: "WRITING",
+      title: post.data.title,
+      excerpt,
       keywords: [
-        project.data.title,
-        project.data.category ?? "",
-        project.data.ask ?? "",
-      ].filter(Boolean),
-      answer: `${project.data.title}：${excerpt}`,
+        post.data.category,
+        ...(post.data.tags ?? []),
+        formatYearMonth(post.data.date),
+        post.path,
+        "文章 洞察 writing",
+      ]
+        .filter(Boolean)
+        .join(" "),
+      href: `/posts/${encodeURIComponent(post.path)}/`,
     });
   }
-  for (const row of SITE.systemRows) {
-    kb.push({
-      id: `sys-${row.key}`,
-      keywords: [row.key, row.value],
-      answer: `${row.value}：${row.detail}`,
+
+  const realTripsWithCover = trips.filter(
+    (t) => !t.sample && Boolean(t.data.cover),
+  );
+  if (trips.length > 0) {
+    for (const trip of trips) {
+      const bodySnippet = cleanMarkdown(trip.body, 140);
+      const excerpt = [trip.data.summary, bodySnippet]
+        .filter(Boolean)
+        .join(" ")
+        .slice(0, 200);
+      docs.push({
+        id: `trip-${trip.path}`,
+        section: "ARCHIVE",
+        title: trip.data.title,
+        excerpt,
+        keywords: [
+          trip.data.location ?? "",
+          trip.data.period ?? "",
+          ...(trip.data.tags ?? []),
+          "旅途 游记 影像 archive",
+        ]
+          .filter(Boolean)
+          .join(" "),
+        href: `/trips/${encodeURIComponent(trip.path)}/`,
+      });
+    }
+  }
+  if (realTripsWithCover.length === 0 && SHOW_STUDIO_ARCHIVE_FALLBACK) {
+    for (const [idx, photo] of SITE.studioArchivePhotos.entries()) {
+      const dup = docs.some((d) => d.title === photo.title);
+      if (dup) continue;
+      docs.push({
+        id: `archive-plate-${idx}`,
+        section: "ARCHIVE",
+        title: photo.title,
+        excerpt: photo.desc,
+        keywords: `${photo.code} ${photo.alt} 胶片 影像 旅途 亲子 archive`,
+        href: "#v7-archive",
+      });
+    }
+  }
+
+  for (const take of takes) {
+    const bodySnippet = cleanMarkdown(take.body, 160);
+    docs.push({
+      id: `take-${take.path}`,
+      section: "TAKES",
+      title: take.data.title || formatFullDate(take.data.date),
+      excerpt: bodySnippet,
+      keywords: [...(take.data.tags ?? []), "碎片 随笔 takes"].join(" "),
+      href: "/takes/",
+    });
+  }
+
+  for (const [idx, row] of SITE.systemRows.entries()) {
+    docs.push({
+      id: `system-${idx}`,
+      section: "SYSTEM",
+      title: `${row.value}（${row.key}）`,
+      excerpt: row.detail,
+      keywords: `${row.key} ${row.value} 工作台 系统 system`,
+      href: "#v7-system",
     });
   }
 
   return {
     commands,
-    kb,
+    docs,
     fallbackAnswer: aboutProse,
   };
 }

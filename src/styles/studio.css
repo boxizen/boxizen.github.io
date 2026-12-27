@@ -1144,6 +1144,7 @@ html.is-dark .hero-img {
   line-height: 1.85;
   color: var(--c-body);
   margin: 0;
+  white-space: pre-line;
 }
 .ai-caret {
   display: inline-block;

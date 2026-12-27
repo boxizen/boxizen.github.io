@@ -6,23 +6,58 @@ import { parse, stringify } from "yaml";
 const groups = ["pages", "posts", "trips", "projects", "takes"];
 const hidden = (name) => /^[._]/.test(name);
 const slugPattern = /^[\p{L}\p{N}_-]+$/u;
+
+export function isDraft(value) {
+  if (value === undefined || value === null || value === false) return false;
+  if (typeof value === "string" && value.trim().toLowerCase() === "false")
+    return false;
+  return true;
+}
+
+export function parseBlockedTerms(raw) {
+  if (!raw) return [];
+  const items = Array.isArray(raw) ? raw : String(raw).split(/[,，\r\n]+/);
+  const seen = new Set();
+  const terms = [];
+  for (const item of items) {
+    const term = String(item).trim();
+    if (!term) continue;
+    const key = term.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    terms.push(term);
+  }
+  return terms;
+}
+
 export function parseNote(text) {
   const match = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(
     text,
   );
   if (!match) return;
   const data = parse(match[1]);
-  if (data?.publish === true && data.draft !== true)
+  if (data?.publish === true && !isDraft(data.draft)) {
+    if (data.draft !== undefined && data.draft !== null) data.draft = false;
     return { data, body: text.slice(match[0].length) };
+  }
 }
-export function check(text) {
+
+export function check(text, blockedTerms = []) {
   if (
     /\/Users\/|[A-Za-z]:\\|02\s*主题|01\s*资产管理|\/home\/|file:\/\//i.test(
       text,
     )
   )
     throw Error("敏感路径");
+  const terms = parseBlockedTerms(blockedTerms);
+  if (terms.length) {
+    const lower = text.toLowerCase();
+    for (const term of terms) {
+      if (lower.includes(term.toLowerCase())) throw Error("命中敏感屏蔽词");
+    }
+  }
 }
+
 export function links(body, index) {
   return body.replace(
     /\[\[([^\]|]+)(?:\|([^\]]*))?\]\]/g,
@@ -78,12 +113,15 @@ export function assetPath(ref, note) {
     throw Error("附件越界或格式不支持 " + ref);
   return rel;
 }
-export function sync({ source, dest, dry = false }) {
+export function sync({ source, dest, dry = false, blockedTerms }) {
   if (fs.lstatSync(source).isSymbolicLink()) throw Error("源根不能是符号链接");
   const root = fs.realpathSync(source),
     out = fs.realpathSync(dest);
   if ([root, out].some((p, i) => ([out, root][i] + "/").startsWith(p + "/")))
     throw Error("源和目标不能重叠");
+  const terms = parseBlockedTerms(
+    blockedTerms ?? process.env.OBSIDIAN_BLOCKED_TERMS,
+  );
   const notes = [],
     events = [],
     errors = [],
@@ -104,7 +142,7 @@ export function sync({ source, dest, dry = false }) {
           const note = parseNote(fs.readFileSync(inside(root, key), "utf8"));
           if (!note) return events.push("跳过 " + key);
           const { data } = note;
-          check(JSON.stringify(data) + "\n" + note.body);
+          check(JSON.stringify(data) + "\n" + note.body, terms);
           const assets = new Map();
           function image(ref) {
             const rel = assetPath(ref, key),
@@ -149,10 +187,14 @@ export function sync({ source, dest, dry = false }) {
       fail,
     );
   for (const { key, data, body, assets } of notes) {
-    const text = "---\n" + stringify(data) + "---\n" + links(body, index);
-    check(text);
-    desired.set("src/content/" + key, Buffer.from(text));
-    for (const [k, v] of assets) desired.set(k, v);
+    try {
+      const text = "---\n" + stringify(data) + "---\n" + links(body, index);
+      check(text, terms);
+      desired.set("src/content/" + key, Buffer.from(text));
+      for (const [k, v] of assets) desired.set(k, v);
+    } catch (e) {
+      fail(key, e);
+    }
   }
   // Only these generated trees belong to sync. Validate all destinations before changing disk.
   const stale = [];

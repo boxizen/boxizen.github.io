@@ -294,7 +294,7 @@ const commandIndex = await buildCommandIndex();
         var cmdAiText = document.getElementById("cmd-ai-text");
         var cmdEsc = document.getElementById("cmd-esc");
 
-        var cmdData = { commands: [], kb: [], fallbackAnswer: "" };
+        var cmdData = { commands: [], docs: [], fallbackAnswer: "" };
         if (cmdIndexEl) {
           try {
             cmdData = JSON.parse(cmdIndexEl.textContent || "{}");
@@ -316,30 +316,156 @@ const commandIndex = await buildCommandIndex();
           }
         }
 
-        function answerFor(question) {
-          var q = String(question || "").toLowerCase();
-          var best = null;
-          var bestScore = 0;
-          var kb = cmdData.kb || [];
-          for (var i = 0; i < kb.length; i++) {
-            var entry = kb[i];
-            var score = 0;
-            var kws = entry.keywords || [];
-            for (var j = 0; j < kws.length; j++) {
-              var kw = String(kws[j]).toLowerCase();
-              if (!kw) continue;
-              if (q.indexOf(kw) !== -1) {
-                score += kw.length + 2;
-              } else if (kw.indexOf(q) !== -1 && q.length >= 2) {
-                score += q.length;
+        var STOP_TOKENS = {
+          介绍: 1,
+          一下: 1,
+          什么: 1,
+          怎么: 1,
+          如何: 1,
+          哪些: 1,
+          请问: 1,
+          这里: 1,
+          可以: 1,
+          问题: 1,
+          关于: 1,
+          聊聊: 1,
+          说说: 1,
+          总结: 1,
+          拆解: 1,
+          核心: 1,
+          这个: 1,
+          那个: 1,
+          一个: 1,
+          的是: 1,
+          是有: 1,
+          是怎么: 1,
+          这篇: 1,
+          问问: 1,
+        };
+
+        function tokenizeQuery(raw) {
+          var s = String(raw || "").toLowerCase();
+          var tokens = [];
+          var seen = Object.create(null);
+          function pushToken(t, isLatin) {
+            if (!t || STOP_TOKENS[t] || seen[t]) return;
+            seen[t] = 1;
+            tokens.push({ t: t, latin: isLatin });
+          }
+
+          var latinMatches = s.match(/[a-z0-9]{2,}/g) || [];
+          for (var i = 0; i < latinMatches.length; i++) {
+            pushToken(latinMatches[i], true);
+          }
+
+          var cjkRuns = s.match(/[\u4e00-\u9fff]+/g) || [];
+          for (var r = 0; r < cjkRuns.length; r++) {
+            var run = cjkRuns[r];
+            if (run.length === 1) {
+              pushToken(run, false);
+            } else {
+              for (var k = 0; k < run.length - 1; k++) {
+                pushToken(run.slice(k, k + 2), false);
               }
             }
-            if (score > bestScore) {
-              bestScore = score;
-              best = entry;
+          }
+          return tokens;
+        }
+
+        function querySiteIndex(question) {
+          var q = String(question || "").trim().toLowerCase();
+          var tokens = tokenizeQuery(q);
+          var docs = cmdData.docs || [];
+          var scored = [];
+
+          for (var i = 0; i < docs.length; i++) {
+            var doc = docs[i];
+            var title = String(doc.title || "").toLowerCase();
+            var excerpt = String(doc.excerpt || "").toLowerCase();
+            var keywords = String(doc.keywords || "").toLowerCase();
+            var section = String(doc.section || "").toLowerCase();
+            var score = 0;
+
+            if (q.length >= 2) {
+              if (title.indexOf(q) !== -1) score += 22;
+              else if (excerpt.indexOf(q) !== -1 || keywords.indexOf(q) !== -1)
+                score += 12;
+            }
+
+            for (var j = 0; j < tokens.length; j++) {
+              var tok = tokens[j].t;
+              var bonus = tokens[j].latin ? 1 : 0;
+              var matched = false;
+              if (title.indexOf(tok) !== -1) {
+                score += 6 + bonus;
+                matched = true;
+              }
+              if (keywords.indexOf(tok) !== -1 || section.indexOf(tok) !== -1) {
+                score += 3.5 + bonus * 0.5;
+                matched = true;
+              }
+              if (excerpt.indexOf(tok) !== -1) {
+                score += 2.5;
+                matched = true;
+              }
+              if (matched && tok.length >= 3) score += 1;
+            }
+
+            if (score > 0) {
+              scored.push({ doc: doc, score: score });
             }
           }
-          return best ? best.answer : cmdData.fallbackAnswer || "";
+
+          scored.sort(function (a, b) {
+            return b.score - a.score;
+          });
+
+          if (!scored.length) {
+            return {
+              hits: 0,
+              label: "LOCAL SITE INDEX · 概览回退",
+              text:
+                "未在本站公开索引中检索到直接匹配条目，先为你概述本站：\n" +
+                (cmdData.fallbackAnswer || ""),
+            };
+          }
+
+          var topScore = scored[0].score;
+          var threshold = Math.max(3, topScore * 0.35);
+          var picked = [];
+          for (var m = 0; m < scored.length && picked.length < 3; m++) {
+            if (m === 0 || scored[m].score >= threshold) {
+              picked.push(scored[m].doc);
+            }
+          }
+
+          var lines = [];
+          if (picked.length === 1) {
+            var only = picked[0];
+            lines.push(
+              "[" + only.section + "] " + only.title + "：" + only.excerpt,
+            );
+          } else {
+            for (var p = 0; p < picked.length; p++) {
+              var item = picked[p];
+              lines.push(
+                p +
+                  1 +
+                  ". [" +
+                  item.section +
+                  "] " +
+                  item.title +
+                  "：" +
+                  item.excerpt,
+              );
+            }
+          }
+
+          return {
+            hits: picked.length,
+            label: "LOCAL SITE INDEX · 命中 " + picked.length + " 条",
+            text: lines.join("\n"),
+          };
         }
 
         function runStream(question) {
@@ -347,13 +473,13 @@ const commandIndex = await buildCommandIndex();
           clearInterval(streamTimer);
           if (!cmdStream) return;
           cmdStream.classList.add("active");
+          var result = querySiteIndex(question);
           if (cmdAiLabel) {
-            cmdAiLabel.textContent =
-              "ASK / " + String(question || "").slice(0, 26);
+            cmdAiLabel.textContent = result.label;
           }
-          if (cmdAiStatus) cmdAiStatus.textContent = "THINKING...";
-          setStreamContent("正在检索公开上下文", true);
-          var text = answerFor(question);
+          if (cmdAiStatus) cmdAiStatus.textContent = "INDEXING...";
+          setStreamContent("正在检索本站公开内容索引", true);
+          var text = result.text;
 
           thinkTimer = setTimeout(function () {
             if (cmdAiStatus) cmdAiStatus.textContent = "STREAMING";
@@ -363,16 +489,17 @@ const commandIndex = await buildCommandIndex();
               return;
             }
             var i = 0;
+            var step = Math.max(3, Math.ceil(text.length / 45));
             streamTimer = setInterval(function () {
-              i += 2;
+              i += step;
               var done = i >= text.length;
               setStreamContent(text.slice(0, i), !done);
               if (done) {
                 clearInterval(streamTimer);
                 if (cmdAiStatus) cmdAiStatus.textContent = "DONE";
               }
-            }, 18);
-          }, 180);
+            }, 16);
+          }, 160);
         }
 
         function runCommand(item) {

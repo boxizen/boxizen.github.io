@@ -24,7 +24,7 @@ function fixture(t) {
     dest,
     note,
     write,
-    run: (dry = false) => sync({ source, dest, dry }),
+    run: (dry = false, opts = {}) => sync({ source, dest, dry, ...opts }),
     read: (name) =>
       fs.readFileSync(dest + "/src/content/posts/" + name + ".md", "utf8"),
   };
@@ -128,4 +128,60 @@ test("清理过期同步图时绝不误删 public/images/studio 与 favicon", (t
   );
   assert.equal(fs.readFileSync(dest + "/public/favicon.ico", "utf8"), "ico");
   assert.equal(fs.readFileSync(dest + "/public/favicon.svg", "utf8"), "<svg/>");
+});
+
+test("OBSIDIAN_BLOCKED_TERMS 命中 frontmatter 或正文时阻断同步并暂停清理", (t) => {
+  const { note, write, run, read, dest } = fixture(t);
+  const terms = "MockCity,MockCorp\nMockNick";
+
+  // Seed one valid synced note + asset
+  write("assets/ok.png", "ok");
+  note("clean", "![[ok.png]]\n正常公开正文", "publish: true\ntitle: 公开记录");
+  assert.deepEqual(run(false, { blockedTerms: terms }).errors, []);
+  const original = read("clean");
+  const assets = fs.readdirSync(dest + "/public/blog-assets");
+
+  // Frontmatter hit (case-insensitive) + body hits
+  note("fm-leak", "正文很干净", "publish: true\ntitle: 记录 mockcity 见闻");
+  note("body-leak-1", "曾经在 MOCKCORP 写代码", "publish: true");
+  note("body-leak-2", "和 mocknick 一起散步", "publish: true");
+  // Also unpublish clean to confirm stale pruning is paused on any error
+  note("clean", "", "publish: false");
+
+  for (const dry of [true, false]) {
+    const res = run(dry, { blockedTerms: terms });
+    assert.equal(res.errors.length, 3);
+    assert.ok(res.errors.every((e) => e.includes("命中敏感屏蔽词")));
+    assert.ok(!res.events.some((e) => e.startsWith("删除 ")));
+    assert.equal(read("clean"), original);
+    assert.deepEqual(fs.readdirSync(dest + "/public/blog-assets"), assets);
+    assert.ok(!fs.existsSync(dest + "/src/content/posts/fm-leak.md"));
+    assert.ok(!fs.existsSync(dest + "/src/content/posts/body-leak-1.md"));
+    assert.ok(!fs.existsSync(dest + "/src/content/posts/body-leak-2.md"));
+  }
+});
+
+test("draft 字段 fail-closed 严格拦截字符串与非 false 真值", (t) => {
+  const { note, run, dest } = fixture(t);
+  note("ok-omitted", "ok", "publish: true");
+  note("ok-bool-false", "ok", "publish: true\ndraft: false");
+  note("ok-str-false", "ok", 'publish: true\ndraft: "false"');
+  note("ok-null", "ok", "publish: true\ndraft:");
+
+  note("blocked-bool", "no", "publish: true\ndraft: true");
+  note("blocked-str-true", "no", 'publish: true\ndraft: "true"');
+  note("blocked-str-upper", "no", 'publish: true\ndraft: "TRUE"');
+  note("blocked-str-yes", "no", 'publish: true\ndraft: "yes"');
+  note("blocked-str-one", "no", 'publish: true\ndraft: "1"');
+  note("blocked-num-one", "no", "publish: true\ndraft: 1");
+  note("blocked-str-wip", "no", 'publish: true\ndraft: "wip"');
+
+  const res = run();
+  assert.deepEqual(res.errors, []);
+  assert.deepEqual(fs.readdirSync(dest + "/src/content/posts").sort(), [
+    "ok-bool-false.md",
+    "ok-null.md",
+    "ok-omitted.md",
+    "ok-str-false.md",
+  ]);
 });
