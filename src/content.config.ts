@@ -52,6 +52,20 @@ const travelWishlistItem = z.union([
   }),
 ]);
 
+const careerItem = z.object({
+  id: s.min(1),
+  period: z.union([s, z.number()]).transform(String),
+  shortLabel: s.min(1),
+  badge: s.min(1),
+  current: b.optional().default(false),
+  weight: z.coerce.number().positive().default(1),
+  product: s.min(1),
+  productLogo: s.min(1),
+  company: s.min(1),
+  companyLogo: s.min(1),
+  summary: s.min(1),
+});
+
 function collection<T extends z.ZodRawShape>(name: string, fields: T) {
   return defineCollection({
     loader: glob({
@@ -78,6 +92,7 @@ export const collections = {
     quests: z
       .array(z.object({ time: s, done: b.optional(), text: s }))
       .optional(),
+    career: z.array(careerItem).optional(),
     socials: z
       .array(
         z.object({ label: s, handle: s, url, placeholder: b.optional() }),

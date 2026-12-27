@@ -63,11 +63,11 @@ export interface SystemRow {
 export const SITE = {
   brand: "Boxi",
   eyebrow: "Boxi, build with AI.",
-  heroTitle: "所见，所思，所创",
+  heroTitle: "所见、所思，和一些小作品",
   heroSub: "工程实践、个人随笔与 35mm 影像。",
   defaultTitle: "Boxi · Build with AI",
   defaultDescription:
-    "Boxi 的个人主页：所见，所思，所创。沉淀工程实践、Obsidian 与 AI 工作流、长期思考和旅途足迹。",
+    "Boxi 的个人主页：所见、所思，和一些小作品。沉淀工程实践、Obsidian 与 AI 工作流、长期思考和旅途足迹。",
   heroSlides: [
     {
       src: "/images/studio/mono-portrait.webp",

@@ -546,9 +546,11 @@ export function buildTravelMapData(
     }
   }
 
-  // 2. Build ascending timeline nodes (visited years + planned wishlist slots)
-  const yearsAsc = [...new Set(trips.map((t) => t.year))].sort((a, b) => a - b);
-  const visitedTimeline: TimelineYearItem[] = yearsAsc.map((year) => {
+  // 2. Build reverse-chronological timeline nodes (planned wishlist slots first, then visited years newest -> oldest)
+  const yearsDesc = [...new Set(trips.map((t) => t.year))].sort(
+    (a, b) => b - a,
+  );
+  const visitedTimeline: TimelineYearItem[] = yearsDesc.map((year) => {
     const yearTrips = trips.filter((t) => t.year === year);
     const byCountry = new Map<
       string,
@@ -609,7 +611,7 @@ export function buildTravelMapData(
     }
   }
   const plannedTimeline: TimelineYearItem[] = [...wishlistByKey.entries()]
-    .sort((a, b) => a[1].year - b[1].year || a[0].localeCompare(b[0]))
+    .sort((a, b) => b[1].year - a[1].year || b[0].localeCompare(a[0]))
     .map(([key, bucket]) => ({
       key,
       label: key,
@@ -625,7 +627,7 @@ export function buildTravelMapData(
       })),
     }));
 
-  const timeline: TimelineYearItem[] = [...visitedTimeline, ...plannedTimeline];
+  const timeline: TimelineYearItem[] = [...plannedTimeline, ...visitedTimeline];
 
   // 3. Build Natural Earth 1 static SVG paths (excluding Antarctica 010)
   const topology = worldAtlas as unknown as Topology<{
@@ -781,11 +783,11 @@ export function buildTravelMapData(
   const wishlistCount = Object.values(countries).filter(
     (c) => c.status === "wishlist",
   ).length;
-  const lastTimelineNode = timeline[timeline.length - 1];
-  const timelineEnd = lastTimelineNode
-    ? String(lastTimelineNode.year)
-    : yearsAsc[yearsAsc.length - 1]
-      ? String(yearsAsc[yearsAsc.length - 1])
+  const firstTimelineNode = timeline[0];
+  const timelineEnd = firstTimelineNode
+    ? String(firstTimelineNode.year)
+    : yearsDesc[0]
+      ? String(yearsDesc[0])
       : null;
 
   return {
@@ -794,8 +796,8 @@ export function buildTravelMapData(
       countryCount: visitedCount,
       placeCount: uniquePlaceKeys.size,
       wishlistCount,
-      yearMin: yearsAsc[0] ?? null,
-      yearMax: yearsAsc[yearsAsc.length - 1] ?? null,
+      yearMin: yearsDesc[yearsDesc.length - 1] ?? null,
+      yearMax: yearsDesc[0] ?? null,
       timelineEnd,
       hasWishlist: wishlistCount > 0,
     },

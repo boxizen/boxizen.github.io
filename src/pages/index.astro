@@ -2,6 +2,7 @@
 import { getEntry, render } from "astro:content";
 import StudioLayout from "../layouts/StudioLayout.astro";
 import Hero from "../components/Hero.astro";
+import CareerTimeline from "../components/CareerTimeline.astro";
 import IndexRows, { type IndexRowItem } from "../components/IndexRows.astro";
 import TravelMap from "../components/TravelMap.astro";
 import FilmLightbox from "../components/FilmLightbox.astro";
@@ -104,20 +105,24 @@ const archivePhotos: ArchivePhoto[] =
   <!-- 01. 个人简介（动态读取 src/content/pages/about.md） -->
   <section class="band reveal" id="v7-profile">
     <div class="band-label">01 / PROFILE<strong>个人简介</strong></div>
-    <div>
+    <div class="profile-col">
       <div class="prose">
         <AboutContent />
       </div>
-      <div class="years">
-        {
-          (about.quests ?? []).map((q) => (
-            <div class="year-row">
-              <span>{STAGE_LABEL_MAP[q.time] ?? q.time}</span>
-              <span>{q.text}</span>
-            </div>
-          ))
-        }
-      </div>
+      {
+        about.career && about.career.length > 0 ? (
+          <CareerTimeline items={about.career} />
+        ) : (
+          <div class="years">
+            {(about.quests ?? []).map((q) => (
+              <div class="year-row">
+                <span>{STAGE_LABEL_MAP[q.time] ?? q.time}</span>
+                <span>{q.text}</span>
+              </div>
+            ))}
+          </div>
+        )
+      }
     </div>
   </section>
 

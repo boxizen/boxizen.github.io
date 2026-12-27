@@ -1,7 +1,7 @@
 ---
 publish: true
 title: Boxi
-tagline: 所见，所思，所创。
+tagline: 所见、所思，和一些小作品。
 status: LV.9 Engineer · 在线探索中
 breadcrumb: boxi / home
 calloutIcon: 🧭
@@ -21,6 +21,62 @@ quests:
   - time: 此刻
     done: false
     text: 把拖了很久的主页搭起来，以后慢慢写工作、理财和旅途。
+career:
+  - id: tiktok
+    period: 2025 — NOW
+    shortLabel: TikTok
+    badge: 当前
+    current: true
+    weight: 2.4
+    product: TikTok
+    productLogo: tiktok
+    company: 字节跳动 · ByteDance
+    companyLogo: bytedance
+    summary: 面向全球化复杂业务持续推进工程实践、跨团队协作与 AI 工作流探索。
+  - id: capcut
+    period: 2023 — 2025
+    shortLabel: 剪映
+    badge: 全职
+    current: false
+    weight: 2.2
+    product: 剪映 / CapCut
+    productLogo: capcut
+    company: 字节跳动 · ByteDance
+    companyLogo: bytedance
+    summary: 参与全球化创作工具工程落地，在高迭代节奏中打磨系统能力。
+  - id: wesing
+    period: 2017 — 2023
+    shortLabel: K歌
+    badge: 毕业入职
+    current: false
+    weight: 5.2
+    product: 全民 K 歌
+    productLogo: wesing
+    company: TME · 腾讯音乐
+    companyLogo: tme
+    summary: 毕业后深耕六年，完成从一线软件工程师到复杂项目与小团队推进的成长。
+  - id: qqmusic
+    period: "2016"
+    shortLabel: QQ
+    badge: 实习
+    current: false
+    weight: 1.1
+    product: QQ 音乐
+    productLogo: qqmusic
+    company: 腾讯 · Tencent
+    companyLogo: tencent
+    summary: 在亿级国民音娱产品一线参与研发实习，建立大型互联网工程规范认知。
+  - id: uc
+    period: "2015"
+    shortLabel: UC
+    badge: 实习
+    current: false
+    weight: 1.1
+    product: UC 浏览器
+    productLogo: uc
+    company: 阿里巴巴 · Alibaba
+    companyLogo: alibaba
+    summary: 职场首段互联网工程实习，正式迈入软件工程世界。
 socials:
   - label: GitHub
     handle: boxizen

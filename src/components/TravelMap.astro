@@ -24,26 +24,29 @@ const visitedIndex = countryIndex.filter((c) => c.status === "visited");
 const wishlistIndex = countryIndex.filter((c) => c.status === "wishlist");
 
 const endSpan = stats.timelineEnd || (stats.yearMax ? String(stats.yearMax) : "");
-const yearSpan =
+const yearSpanReverse =
+  stats.yearMin && endSpan
+    ? String(stats.yearMin) === endSpan
+      ? String(stats.yearMin)
+      : `${endSpan} — ${stats.yearMin}`
+    : "";
+const yearSpanAsc =
   stats.yearMin && endSpan
     ? String(stats.yearMin) === endSpan
       ? String(stats.yearMin)
       : `${stats.yearMin} — ${endSpan}`
     : "";
 
-const allCardSummary =
-  stats.wishlistCount > 0
-    ? `${stats.countryCount} 国已去 · ${stats.wishlistCount} 国计划`
-    : `${stats.countryCount} 国 · ${stats.placeCount} 地`;
+const allCardSummary = `${stats.countryCount} 个国家`;
 
 const defaultSummaryMain = `全部 · ${stats.countryCount} 个国家 · ${stats.placeCount} 处地点${
   stats.wishlistCount > 0 ? ` · ${stats.wishlistCount} 处计划` : ""
-}${yearSpan ? `（${yearSpan}）` : ""}`;
+}${yearSpanAsc ? `（${yearSpanAsc}）` : ""}`;
 const defaultSummaryHint = "点击地图、国家索引或时间轴锁定查看具体城市";
 
 const clientPayload = JSON.stringify({
   stats,
-  yearSpan,
+  yearSpan: yearSpanReverse,
   defaultSummaryMain,
   defaultSummaryHint,
   countries,
@@ -304,7 +307,7 @@ const clientPayload = JSON.stringify({
   <div class="fp-timeline-wrap" id="fp-timeline-wrap">
     <div class="fp-tl-head">
       <span class="fp-tl-kicker">
-        TIMELINE{yearSpan ? ` · ${yearSpan}` : ""}
+        TIMELINE{yearSpanReverse ? ` · ${yearSpanReverse}` : ""}
       </span>
       <span class="s-arrows fp-tl-arrows" id="fp-tl-arrows">
         <button

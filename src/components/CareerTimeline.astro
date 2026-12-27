@@ -1,0 +1,511 @@
+---
+export interface CareerItem {
+  id: string;
+  period: string;
+  shortLabel: string;
+  badge: string;
+  current?: boolean;
+  weight: number;
+  product: string;
+  productLogo: string;
+  company: string;
+  companyLogo: string;
+  summary: string;
+}
+
+export interface Props {
+  items: CareerItem[];
+}
+
+const { items } = Astro.props;
+
+// Cards render in reverse-chronological order (newest -> oldest, matching about.md)
+const cards = items;
+// Proportional overview bar renders left-to-right chronologically (2015 -> NOW)
+const segments = [...items].reverse();
+
+const defaultItem = cards.find((c) => c.current) ?? cards[0];
+
+const segDotColor: Record<string, string> = {
+  uc: "var(--ct-seg-uc)",
+  qqmusic: "var(--ct-seg-qqmusic)",
+  wesing: "var(--ct-seg-wesing)",
+  capcut: "var(--ct-seg-capcut)",
+  tiktok: "var(--ct-seg-tiktok)",
+};
+
+function getSegLabel(item: CareerItem): string {
+  if (item.id === "wesing") return `${item.product} · 6年`;
+  if (item.id === "capcut") return item.product;
+  if (item.id === "tiktok") return `${item.product} · NOW`;
+  return item.shortLabel;
+}
+
+const clientPayload = JSON.stringify(
+  Object.fromEntries(
+    cards.map((c) => [
+      c.id,
+      {
+        id: c.id,
+        period: c.period,
+        product: c.product,
+        company: c.company,
+        badge: c.badge,
+        current: Boolean(c.current),
+        summary: c.summary,
+      },
+    ]),
+  ),
+).replace(/</g, "\\u003c");
+---
+
+<div class="ct-wrap" id="ct-root">
+  <!-- 1. Overview Eyebrow + Proportional Career Span Bar -->
+  <div class="ct-eyebrow">
+    <p class="ct-stats">
+      <span class="ct-stat-num">10+</span> 年工程一线
+      <span class="ct-stat-sep" aria-hidden="true">·</span>
+      <span class="ct-stat-num">{cards.length}</span> 款国民级产品
+    </p>
+    <span class="ct-span-label">2015 — NOW</span>
+  </div>
+
+  <div class="ct-overview">
+    <div class="ct-ov-years" aria-hidden="true">
+      <span>2015</span>
+      <span>2017</span>
+      <span>2023</span>
+      <span>2025 — NOW</span>
+    </div>
+    <div
+      class="ct-ov-track"
+      id="ct-ov-track"
+      role="group"
+      aria-label="职场时间跨度比例概览"
+    >
+      {
+        segments.map((item) => {
+          const isActive = item.id === defaultItem?.id;
+          return (
+            <button
+              type="button"
+              class:list={[
+                "ct-ov-seg",
+                {
+                  "is-current": Boolean(item.current),
+                  "is-active": isActive,
+                },
+              ]}
+              data-career-id={item.id}
+              style={`flex: ${item.weight}; --seg-color: ${segDotColor[item.id] ?? "var(--c-fp-muted)"}`}
+              aria-pressed={isActive ? "true" : "false"}
+              title={`${item.period} ${item.company} · ${item.product}`}
+            >
+              <span class="ct-ov-dot" aria-hidden="true" />
+              <span class="ct-ov-lbl ct-ov-lbl-full">{getSegLabel(item)}</span>
+              <span class="ct-ov-lbl ct-ov-lbl-short">{item.shortLabel}</span>
+            </button>
+          );
+        })
+      }
+    </div>
+  </div>
+
+  <!-- 2. Reverse-Chronological Dual-Logo Horizontal Timeline -->
+  <div class="ct-tl-wrap" id="ct-tl-wrap">
+    <div class="ct-tl-head">
+      <span class="ct-tl-kicker">TIMELINE · 2025 — 2015</span>
+      <span class="s-arrows ct-tl-arrows" id="ct-tl-arrows">
+        <button
+          type="button"
+          class="s-arrow"
+          id="ct-tl-prev"
+          aria-label="向左滚动职场时间轴">&lt;</button
+        >
+        <button
+          type="button"
+          class="s-arrow"
+          id="ct-tl-next"
+          aria-label="向右滚动职场时间轴">&gt;</button
+        >
+      </span>
+    </div>
+
+    <div class="ct-tl-viewport" id="ct-tl-viewport">
+      <div
+        class="ct-tl-track"
+        id="ct-tl-track"
+        role="group"
+        aria-label="职场经历时间轴卡片"
+      >
+        {
+          cards.map((item) => {
+            const isActive = item.id === defaultItem?.id;
+            return (
+              <button
+                type="button"
+                class:list={[
+                  "ct-card",
+                  `ct-brand-${item.productLogo}`,
+                  {
+                    "is-current": Boolean(item.current),
+                    "is-active": isActive,
+                  },
+                ]}
+                data-career-id={item.id}
+                aria-pressed={isActive ? "true" : "false"}
+              >
+                <span class="ct-card-top">
+                  <span class="ct-card-period">{item.period}</span>
+                  <span class="ct-card-badge">{item.badge}</span>
+                </span>
+
+                <span class="ct-card-prod">
+                  <span class="ct-prod-mark" aria-hidden="true">
+                    {item.productLogo === "tiktok" && (
+                      <svg viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M16.6 5.82A4.28 4.28 0 0 1 15.54 3h-3.09v12.4a2.59 2.59 0 0 1-2.59 2.5c-1.42 0-2.6-1.16-2.6-2.6 0-1.72 1.66-3.01 3.37-2.48V9.66c-3.45-.46-6.47 2.22-6.47 5.64 0 3.33 2.76 5.7 5.69 5.7 3.14 0 5.69-2.55 5.69-5.7V9.01a7.35 7.35 0 0 0 4.3 1.38V7.3s-1.88.09-3.24-1.48Z" />
+                      </svg>
+                    )}
+                    {item.productLogo === "capcut" && (
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path d="M4 7.5 20 16.5" />
+                        <path d="M4 16.5 20 7.5" />
+                        <rect x="3" y="5" width="12" height="14" rx="2.5" />
+                      </svg>
+                    )}
+                    {item.productLogo === "wesing" && (
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <rect x="9" y="3" width="6" height="11" rx="3" />
+                        <path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8" />
+                      </svg>
+                    )}
+                    {item.productLogo === "qqmusic" && (
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path d="M9 18V6l11-2v12" />
+                        <circle cx="6.5" cy="18" r="2.5" />
+                        <circle cx="17.5" cy="16" r="2.5" />
+                      </svg>
+                    )}
+                    {item.productLogo === "uc" && (
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <circle cx="12" cy="12" r="9" />
+                        <path d="M8.5 9.5c0 4 1.5 6 3.5 6s3.5-2 3.5-6" />
+                      </svg>
+                    )}
+                  </span>
+                  <span class="ct-prod-name">{item.product}</span>
+                </span>
+
+                <span class="ct-card-co">
+                  <span class="ct-co-mark" aria-hidden="true">
+                    {item.companyLogo === "bytedance" && (
+                      <svg viewBox="0 0 24 24" fill="currentColor">
+                        <rect x="3" y="9" width="3.2" height="10" rx="1" />
+                        <rect x="8.5" y="6" width="3.2" height="13" rx="1" />
+                        <rect x="14" y="8" width="3.2" height="9" rx="1" />
+                        <rect x="19.5" y="4" width="3.2" height="15" rx="1" />
+                      </svg>
+                    )}
+                    {item.companyLogo === "tme" && (
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <circle cx="12" cy="12" r="9" />
+                        <path d="M9 15V9l7-1.5V14" />
+                      </svg>
+                    )}
+                    {item.companyLogo === "tencent" && (
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2.1"
+                        stroke-linecap="round"
+                      >
+                        <path d="M4 6h16M12 6v13" />
+                      </svg>
+                    )}
+                    {item.companyLogo === "alibaba" && (
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path d="M5 18 12 5l7 13M8 13.5h8" />
+                      </svg>
+                    )}
+                  </span>
+                  <span class="ct-co-name">{item.company}</span>
+                </span>
+              </button>
+            );
+          })
+        }
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. Borderless Fixed-Height Detail Strip Below Timeline (0 Upward Push) -->
+  {
+    defaultItem && (
+      <div class="ct-detail" id="ct-detail" aria-live="polite">
+        <div class="ct-detail-head">
+          <span class="ct-detail-title" id="ct-det-title">
+            {defaultItem.company} · {defaultItem.product}
+          </span>
+          <span class="ct-detail-period" id="ct-det-period">
+            {defaultItem.period}
+          </span>
+        </div>
+        <p class="ct-detail-desc" id="ct-det-desc">
+          {defaultItem.summary}
+        </p>
+      </div>
+    )
+  }
+</div>
+
+<script
+  type="application/json"
+  id="studio-career-data"
+  set:html={clientPayload}
+/>
+
+<script is:inline>
+  (function () {
+    var root = document.getElementById("ct-root");
+    var dataEl = document.getElementById("studio-career-data");
+    var viewport = document.getElementById("ct-tl-viewport");
+    var track = document.getElementById("ct-tl-track");
+    var prevBtn = document.getElementById("ct-tl-prev");
+    var nextBtn = document.getElementById("ct-tl-next");
+    var arrowsWrap = document.getElementById("ct-tl-arrows");
+    var detTitle = document.getElementById("ct-det-title");
+    var detPeriod = document.getElementById("ct-det-period");
+    var detDesc = document.getElementById("ct-det-desc");
+
+    if (!root || !dataEl || !track) return;
+
+    var DATA = {};
+    try {
+      DATA = JSON.parse(dataEl.textContent || "{}");
+    } catch (e) {
+      return;
+    }
+
+    var segs = Array.prototype.slice.call(
+      root.querySelectorAll(".ct-ov-seg[data-career-id]"),
+    );
+    var cards = Array.prototype.slice.call(
+      track.querySelectorAll(".ct-card[data-career-id]"),
+    );
+
+    var reducedMotion =
+      window.matchMedia &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    var canHover =
+      window.matchMedia && window.matchMedia("(hover: hover)").matches;
+
+    function scrollCardIntoTrack(card) {
+      if (!card || !track) return;
+      var cardLeft = card.offsetLeft;
+      var cardRight = cardLeft + card.offsetWidth;
+      var viewLeft = track.scrollLeft;
+      var viewRight = viewLeft + track.clientWidth;
+      var pad = 16;
+      var target = null;
+      if (cardLeft < viewLeft + pad) {
+        target = Math.max(0, cardLeft - pad);
+      } else if (cardRight > viewRight - pad) {
+        target = cardRight - track.clientWidth + pad;
+      }
+      if (target !== null) {
+        track.scrollTo({
+          left: target,
+          behavior: reducedMotion ? "auto" : "smooth",
+        });
+      }
+    }
+
+    function activate(id, ensureVisible) {
+      var item = DATA[id];
+      if (!item) return;
+
+      segs.forEach(function (seg) {
+        var hit = seg.getAttribute("data-career-id") === id;
+        seg.classList.toggle("is-active", hit);
+        seg.setAttribute("aria-pressed", String(hit));
+      });
+
+      cards.forEach(function (card) {
+        var hit = card.getAttribute("data-career-id") === id;
+        card.classList.toggle("is-active", hit);
+        card.setAttribute("aria-pressed", String(hit));
+        if (hit && ensureVisible) {
+          scrollCardIntoTrack(card);
+        }
+      });
+
+      if (detTitle) detTitle.textContent = item.company + " · " + item.product;
+      if (detPeriod) detPeriod.textContent = item.period;
+      if (detDesc) detDesc.textContent = item.summary;
+    }
+
+    segs.forEach(function (seg) {
+      var id = seg.getAttribute("data-career-id");
+      if (!id) return;
+      seg.addEventListener("pointerenter", function (e) {
+        if (!canHover || e.pointerType === "touch") return;
+        activate(id, false);
+      });
+      seg.addEventListener("click", function () {
+        activate(id, true);
+      });
+    });
+
+    var dragMoved = false;
+
+    cards.forEach(function (card) {
+      var id = card.getAttribute("data-career-id");
+      if (!id) return;
+      card.addEventListener("pointerenter", function (e) {
+        if (!canHover || e.pointerType === "touch") return;
+        activate(id, false);
+      });
+      card.addEventListener("click", function () {
+        if (dragMoved) return;
+        activate(id, false);
+      });
+    });
+
+    function updateScrollUI() {
+      var maxScroll = track.scrollWidth - track.clientWidth;
+      var hasOverflow = maxScroll > 4;
+      if (arrowsWrap) {
+        arrowsWrap.classList.toggle("is-hidden", !hasOverflow);
+      }
+      if (viewport) {
+        viewport.classList.toggle("has-fade-left", track.scrollLeft > 4);
+        viewport.classList.toggle(
+          "has-fade-right",
+          hasOverflow && track.scrollLeft < maxScroll - 4,
+        );
+      }
+      if (prevBtn) prevBtn.disabled = track.scrollLeft <= 2;
+      if (nextBtn)
+        nextBtn.disabled = !hasOverflow || track.scrollLeft >= maxScroll - 2;
+    }
+
+    function scrollTrackBy(delta) {
+      track.scrollBy({
+        left: delta,
+        behavior: reducedMotion ? "auto" : "smooth",
+      });
+    }
+
+    if (prevBtn) {
+      prevBtn.addEventListener("click", function () {
+        scrollTrackBy(-230);
+      });
+    }
+    if (nextBtn) {
+      nextBtn.addEventListener("click", function () {
+        scrollTrackBy(230);
+      });
+    }
+
+    track.addEventListener("scroll", updateScrollUI, { passive: true });
+    window.addEventListener("resize", updateScrollUI, { passive: true });
+
+    track.addEventListener(
+      "wheel",
+      function (e) {
+        if (e.shiftKey && Math.abs(e.deltaY) > 0) {
+          e.preventDefault();
+          track.scrollLeft += e.deltaY;
+        }
+      },
+      { passive: false },
+    );
+
+    var isDragging = false;
+    var startX = 0;
+    var startScrollLeft = 0;
+
+    track.addEventListener("pointerdown", function (e) {
+      if (e.pointerType !== "mouse" || e.button !== 0) return;
+      isDragging = true;
+      dragMoved = false;
+      startX = e.clientX;
+      startScrollLeft = track.scrollLeft;
+    });
+
+    window.addEventListener("pointermove", function (e) {
+      if (!isDragging) return;
+      var dx = e.clientX - startX;
+      if (Math.abs(dx) > 5) {
+        dragMoved = true;
+        track.classList.add("is-dragging");
+        track.scrollLeft = startScrollLeft - dx;
+      }
+    });
+
+    function endDrag() {
+      if (!isDragging) return;
+      isDragging = false;
+      track.classList.remove("is-dragging");
+      if (dragMoved) {
+        setTimeout(function () {
+          dragMoved = false;
+        }, 0);
+      }
+    }
+    window.addEventListener("pointerup", endDrag);
+    window.addEventListener("pointercancel", endDrag);
+
+    updateScrollUI();
+    if (window.requestAnimationFrame) {
+      window.requestAnimationFrame(updateScrollUI);
+    }
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(updateScrollUI);
+    }
+  })();
+</script>

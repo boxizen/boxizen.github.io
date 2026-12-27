@@ -63,8 +63,8 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
       label: "问问 AI：介绍一下 Boxi",
       hint: "ASK AI",
       kind: "ask",
-      value: "介绍一下 Boxi 的背景与个人简介",
-      keywords: "about profile 简介 介绍 boxi",
+      value: "介绍一下 Boxi 的背景、职场经历与个人简介",
+      keywords: "about profile career 简介 介绍 职场 经历 履历 boxi tiktok capcut 剪映 全民k歌 qq音乐 uc浏览器 字节跳动 腾讯 阿里巴巴 tme",
     },
     {
       label: "问问 AI：Obsidian + AI 工作流是怎么搭的",
@@ -197,6 +197,19 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
     keywords: `boxi 个人简介 介绍 自述 背景 代码 小团队 obsidian ai 理财 旅途 生活 ${about?.data.tagline ?? ""}`,
     href: "#v7-profile",
   });
+
+  for (const [idx, c] of (about?.data.career ?? []).entries()) {
+    const prodCompact = c.product.replace(/\s+/g, "");
+    const coCompact = c.company.replace(/\s+/g, "");
+    docs.push({
+      id: `career-${c.id || idx}`,
+      section: "CAREER",
+      title: `职场经历 · ${c.company} · ${c.product}（${c.period}）`,
+      excerpt: c.summary,
+      keywords: `${c.product} ${prodCompact} ${c.company} ${coCompact} ${c.shortLabel} ${c.period} ${c.badge} ${c.id} 职场 经历 履历 工作 career profile`,
+      href: "#v7-profile",
+    });
+  }
 
   for (const [idx, q] of (about?.data.quests ?? []).entries()) {
     const label = STAGE_LABEL_MAP[q.time] ?? q.time;
