@@ -185,3 +185,66 @@ test("draft 字段 fail-closed 严格拦截字符串与非 false 真值", (t) =>
     "ok-str-false.md",
   ]);
 });
+
+test("pages/travel.md 正常同步 trips/groups 结构并受敏感词门禁保护", (t) => {
+  const { write, run, dest } = fixture(t);
+  const terms = "MockSecret";
+  const travelDoc = [
+    "---",
+    "publish: true",
+    'title: "我的足迹"',
+    "trips:",
+    "  - year: 2025",
+    '    countryCode: "SG"',
+    '    country: "新加坡"',
+    "    places:",
+    '      - name: "新加坡"',
+    "        coords: [103.8198, 1.3521]",
+    "  - year: 2026",
+    '    countryCode: "NZ"',
+    '    country: "新西兰"',
+    "    groups:",
+    '      - region: "南岛"',
+    "        places:",
+    '          - name: "皇后镇"',
+    "            coords: [168.6626, -45.0312]",
+    "wishlist: []",
+    "---",
+    "世界地图足迹记录。",
+  ].join("\n");
+
+  write("pages/about.md", "---\npublish: true\ntitle: Boxi\n---\n公开简介");
+  write("pages/travel.md", travelDoc);
+
+  const first = run(false, { blockedTerms: terms });
+  assert.deepEqual(first.errors, []);
+  assert.deepEqual(fs.readdirSync(dest + "/src/content/pages").sort(), [
+    "about.md",
+    "travel.md",
+  ]);
+  const syncedTravel = fs.readFileSync(
+    dest + "/src/content/pages/travel.md",
+    "utf8",
+  );
+  assert.match(syncedTravel, /countryCode:\s*SG/);
+  assert.match(syncedTravel, /region:\s*南岛/);
+  assert.match(syncedTravel, /168\.6626/);
+
+  // Idempotent dry-run skips both pages
+  const dry = run(true, { blockedTerms: terms });
+  assert.deepEqual(dry.errors, []);
+  assert.ok(dry.events.every((e) => e.startsWith("跳过 ")));
+
+  // Blocked term in travel.md is intercepted and preserves last valid file
+  write(
+    "pages/travel.md",
+    travelDoc.replace("世界地图足迹记录。", "包含 MockSecret 敏感词"),
+  );
+  const blocked = run(false, { blockedTerms: terms });
+  assert.equal(blocked.errors.length, 1);
+  assert.ok(blocked.errors[0].includes("命中敏感屏蔽词"));
+  assert.equal(
+    fs.readFileSync(dest + "/src/content/pages/travel.md", "utf8"),
+    syncedTravel,
+  );
+});

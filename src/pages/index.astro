@@ -3,7 +3,9 @@ import { getEntry, render } from "astro:content";
 import StudioLayout from "../layouts/StudioLayout.astro";
 import Hero from "../components/Hero.astro";
 import IndexRows, { type IndexRowItem } from "../components/IndexRows.astro";
+import TravelMap from "../components/TravelMap.astro";
 import FilmLightbox from "../components/FilmLightbox.astro";
+import { buildTravelMapData } from "../lib/travel-map";
 import {
   PREVIEW_ALL,
   SHOW_REPRESENTATIVE_WORKS_FALLBACK,
@@ -23,6 +25,15 @@ if (!page?.data.publish || page.data.draft) {
 
 const about = page.data;
 const { Content: AboutContent } = await render(page);
+
+const travelPage = await getEntry("pages", "travel");
+const travelMapData =
+  travelPage?.data.publish && !travelPage.data.draft
+    ? buildTravelMapData(
+        travelPage.data.trips ?? [],
+        travelPage.data.wishlist ?? [],
+      )
+    : null;
 
 const syncedProjects = await entries("projects");
 const syncedPosts = await entries("posts");
@@ -99,7 +110,7 @@ const archivePhotos: ArchivePhoto[] =
       </div>
       <div class="years">
         {
-          about.quests.map((q) => (
+          (about.quests ?? []).map((q) => (
             <div class="year-row">
               <span>{STAGE_LABEL_MAP[q.time] ?? q.time}</span>
               <span>{q.text}</span>
@@ -151,51 +162,58 @@ const archivePhotos: ArchivePhoto[] =
     }
   </section>
 
-  <!-- 04-05. 旅途与亲子（2x2 纯净 35mm 胶片画册 + 电影暗房灯箱） -->
+  <!-- 04. 我的足迹（交互式矢量世界地图 + 横向时间轴 + 35mm 胶片画册） -->
   {
-    archivePhotos.length > 0 && (
-      <section class="band reveal" id="v7-archive">
+    (travelMapData || archivePhotos.length > 0) && (
+      <section class="band reveal" id="v7-footprints">
         <div class="band-label">
-          04–05 / ARCHIVE<strong>旅途与亲子</strong>
+          04 / FOOTPRINTS<strong>我的足迹</strong>
           {(PREVIEW_ALL || realTripPhotos.length > 0) && (
             <a class="band-more" href="/trips/">
               ALL TRIPS ↗
             </a>
           )}
         </div>
-        <div class="gallery" id="gallery">
-          {archivePhotos.map((photo, idx) => (
-            <figure
-              class="plate"
-              data-photo={idx}
-              tabindex="0"
-              role="button"
-              aria-label={`打开暗房灯箱：${photo.title}`}
-            >
-              <div class="plate-img-wrap">
-                <div class="plate-hover-zoom">
-                  <img
-                    src={photo.src}
-                    alt={photo.alt}
-                    decoding="async"
-                  />
-                </div>
+        <div class="footprints-col">
+          {travelMapData && <TravelMap data={travelMapData} />}
+          {archivePhotos.length > 0 && (
+            <div class:list={[{ "fp-gallery-divider": Boolean(travelMapData) }]}>
+              <div class="gallery" id="gallery">
+                {archivePhotos.map((photo, idx) => (
+                  <figure
+                    class="plate"
+                    data-photo={idx}
+                    tabindex="0"
+                    role="button"
+                    aria-label={`打开暗房灯箱：${photo.title}`}
+                  >
+                    <div class="plate-img-wrap">
+                      <div class="plate-hover-zoom">
+                        <img
+                          src={photo.src}
+                          alt={photo.alt}
+                          decoding="async"
+                        />
+                      </div>
+                    </div>
+                    <figcaption>
+                      {photo.title}
+                      <span>{photo.code}</span>
+                    </figcaption>
+                  </figure>
+                ))}
               </div>
-              <figcaption>
-                {photo.title}
-                <span>{photo.code}</span>
-              </figcaption>
-            </figure>
-          ))}
+            </div>
+          )}
         </div>
       </section>
     )
   }
 
-  <!-- 06. 个人工作台 -->
+  <!-- 05. 个人工作台 -->
   <section class="band reveal" id="v7-system">
     <div class="band-label">
-      06 / SYSTEM<strong>
+      05 / SYSTEM<strong>
         个人工作台 <span class="sys-dot" title="系统在线"></span>
       </strong>
     </div>

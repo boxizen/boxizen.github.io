@@ -1,0 +1,752 @@
+---
+import type { TravelMapData } from "../lib/travel-map";
+
+export interface Props {
+  data: TravelMapData;
+}
+
+const { data } = Astro.props;
+const { viewBox, stats, paths, sgMarker, cities, countries, timeline } = data;
+
+const defaultPaths = paths.filter((p) => p.status === "default");
+const interactivePaths = paths.filter((p) => p.status !== "default");
+
+const clientPayload = JSON.stringify({
+  stats,
+  countries,
+  timeline,
+}).replace(/</g, "\\u003c");
+
+const yearSpan =
+  stats.yearMin && stats.yearMax
+    ? stats.yearMin === stats.yearMax
+      ? String(stats.yearMin)
+      : `${stats.yearMin} — ${stats.yearMax}`
+    : "";
+---
+
+<div class="fp-wrap" id="fp-root">
+  <!-- Minimalist Stats & Legend Eyebrow -->
+  <div class="fp-eyebrow">
+    <p class="fp-stats">
+      <span class="fp-stat-num">{stats.countryCount}</span> 个国家
+      <span class="fp-stat-sep" aria-hidden="true">·</span>
+      <span class="fp-stat-num">{stats.placeCount}</span> 处地点
+    </p>
+    <div class="fp-legend" aria-label="地图图例">
+      <span class="fp-legend-item">
+        <span class="fp-legend-dot is-visited" aria-hidden="true"></span>去过
+      </span>
+      {
+        stats.hasWishlist && (
+          <span class="fp-legend-item">
+            <span class="fp-legend-dot is-wishlist" aria-hidden="true" />
+            想去
+          </span>
+        )
+      }
+    </div>
+  </div>
+
+  <!-- Build-Time Static Natural Earth Vector World Map -->
+  <div class="fp-map-stage" id="fp-map-stage">
+    <svg
+      class="fp-map-svg"
+      id="fp-map-svg"
+      viewBox={`0 0 ${viewBox.width} ${viewBox.height}`}
+      role="img"
+      aria-label={`世界足迹地图：已点亮 ${stats.countryCount} 个国家、${stats.placeCount} 处地点`}
+    >
+      <g class="map-land-layer" aria-hidden="true">
+        {
+          defaultPaths.map((p) => (
+            <path class="map-country" d={p.d} data-iso={p.id} />
+          ))
+        }
+      </g>
+
+      <g class="map-active-layer">
+        {
+          interactivePaths.map((p) => {
+            const info = p.code ? countries[p.code] : undefined;
+            const aria = info
+              ? info.status === "visited"
+                ? `${info.name}，去过 ${info.tripCount} 次，按回车查看足迹地点`
+                : `${info.name}，计划前往`
+              : p.name;
+            return (
+              <path
+                class={`map-country is-${p.status}`}
+                d={p.d}
+                data-iso={p.id}
+                data-country={p.code ?? undefined}
+                tabindex="0"
+                role="button"
+                aria-label={aria}
+                aria-pressed="false"
+              />
+            );
+          })
+        }
+
+        {
+          sgMarker && countries.SG && (
+            <g
+              class={`sg-marker is-${sgMarker.status}`}
+              data-country="SG"
+              tabindex="0"
+              role="button"
+              aria-label={`新加坡，${
+                countries.SG.status === "visited"
+                  ? `去过 ${countries.SG.tripCount} 次，按回车查看足迹地点`
+                  : "计划前往"
+              }`}
+              aria-pressed="false"
+            >
+              <circle
+                class="sg-hit"
+                cx={sgMarker.x}
+                cy={sgMarker.y}
+                r="14"
+              />
+              <circle
+                class="sg-ring"
+                cx={sgMarker.x}
+                cy={sgMarker.y}
+                r="5.5"
+              />
+              <circle
+                class="sg-dot"
+                cx={sgMarker.x}
+                cy={sgMarker.y}
+                r="3.2"
+              />
+            </g>
+          )
+        }
+      </g>
+
+      <g class="map-cities" aria-hidden="true">
+        {
+          cities.map((c) => (
+            <g
+              class="city-anchor"
+              transform={`translate(${c.x} ${c.y})`}
+              data-country={c.countryCode}
+              data-years={c.years.join(",")}
+              data-city={c.name}
+            >
+              <circle class="city-pin" cx="0" cy="0" r="3" />
+            </g>
+          ))
+        }
+      </g>
+    </svg>
+
+    <!-- Desktop Hover Popover (hidden on touch/coarse pointer via CSS) -->
+    <div
+      class="fp-popover"
+      id="fp-popover"
+      role="tooltip"
+      aria-hidden="true"
+    >
+    </div>
+  </div>
+
+  <!-- Fixed Quiet Detail Bar (Desktop Lock + Mobile Unified Readout) -->
+  <div class="fp-detail-bar" id="fp-detail-bar" aria-live="polite">
+    <div class="fp-detail-body" id="fp-detail-body">
+      <span class="fp-detail-placeholder"
+        >悬停或点选地图国家、下方时间轴查看具体地点</span
+      >
+    </div>
+    <button
+      type="button"
+      class="fp-reset-btn"
+      id="fp-reset-btn"
+      hidden
+    >
+      显示全部
+    </button>
+  </div>
+
+  <!-- Horizontal Scrollable Timeline -->
+  <div class="fp-timeline-wrap">
+    <div class="fp-tl-head">
+      <span class="fp-tl-kicker">
+        TIMELINE{yearSpan ? ` · ${yearSpan}` : ""}
+      </span>
+      <span class="s-arrows fp-tl-arrows" id="fp-tl-arrows">
+        <button
+          type="button"
+          class="s-arrow"
+          id="fp-tl-prev"
+          aria-label="向左滚动时间轴">&lt;</button
+        >
+        <button
+          type="button"
+          class="s-arrow"
+          id="fp-tl-next"
+          aria-label="向右滚动时间轴">&gt;</button
+        >
+      </span>
+    </div>
+
+    <div class="fp-tl-viewport" id="fp-tl-viewport">
+      <div
+        class="fp-tl-track"
+        id="fp-tl-track"
+        role="group"
+        aria-label="旅行足迹年份时间轴"
+      >
+        <button
+          type="button"
+          class="fp-tl-card is-all is-selected"
+          data-year="all"
+          aria-pressed="true"
+        >
+          <span class="fp-tl-top">
+            <span class="fp-tl-year">全部</span>
+            <span class="fp-tl-dot" aria-hidden="true"></span>
+          </span>
+          <span class="fp-tl-countries">{stats.countryCount} 个国家</span>
+          <span class="fp-tl-places"
+            >{stats.placeCount} 处地点{yearSpan ? ` · ${yearSpan}` : ""}</span
+          >
+        </button>
+
+        {
+          timeline.map((item) => (
+            <button
+              type="button"
+              class="fp-tl-card"
+              data-year={String(item.year)}
+              data-countries={item.countryCodes.join(",")}
+              aria-pressed="false"
+            >
+              <span class="fp-tl-top">
+                <span class="fp-tl-year">{item.year}</span>
+                <span class="fp-tl-dot" aria-hidden="true" />
+              </span>
+              <span class="fp-tl-countries">{item.countryNames}</span>
+              <span class="fp-tl-places">{item.placesSummary}</span>
+            </button>
+          ))
+        }
+      </div>
+    </div>
+  </div>
+</div>
+
+<script
+  type="application/json"
+  id="studio-travel-data"
+  set:html={clientPayload}
+/>
+
+<script is:inline>
+  (function () {
+    var dataEl = document.getElementById("studio-travel-data");
+    var stage = document.getElementById("fp-map-stage");
+    var svg = document.getElementById("fp-map-svg");
+    var popover = document.getElementById("fp-popover");
+    var detailBody = document.getElementById("fp-detail-body");
+    var resetBtn = document.getElementById("fp-reset-btn");
+    var viewport = document.getElementById("fp-tl-viewport");
+    var track = document.getElementById("fp-tl-track");
+    var prevBtn = document.getElementById("fp-tl-prev");
+    var nextBtn = document.getElementById("fp-tl-next");
+    var arrowsWrap = document.getElementById("fp-tl-arrows");
+
+    if (!dataEl || !svg || !stage || !detailBody || !track) return;
+
+    var DATA = { stats: {}, countries: {}, timeline: [] };
+    try {
+      DATA = JSON.parse(dataEl.textContent || "{}");
+    } catch (e) {
+      return;
+    }
+
+    var timelineByYear = Object.create(null);
+    (DATA.timeline || []).forEach(function (item) {
+      timelineByYear[String(item.year)] = item;
+    });
+
+    var reducedMotion =
+      window.matchMedia &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    var canHover =
+      window.matchMedia && window.matchMedia("(hover: hover)").matches;
+
+    var countryNodes = Array.prototype.slice.call(
+      svg.querySelectorAll(
+        ".map-country[data-country], .sg-marker[data-country]",
+      ),
+    );
+    var cityNodes = Array.prototype.slice.call(
+      svg.querySelectorAll(".city-anchor"),
+    );
+    var tlCards = Array.prototype.slice.call(
+      track.querySelectorAll(".fp-tl-card"),
+    );
+
+    var locked = { type: "all" };
+    var hovered = null;
+
+    function createEl(tag, className, text) {
+      var el = document.createElement(tag);
+      if (className) el.className = className;
+      if (text !== undefined && text !== null) el.textContent = text;
+      return el;
+    }
+
+    function renderCountryContent(container, info, compact) {
+      container.textContent = "";
+      if (!info) return;
+
+      var head = createEl("div", compact ? "fp-pop-head" : "fp-detail-head");
+      head.appendChild(
+        createEl("span", compact ? "fp-pop-name" : "fp-detail-title", info.name),
+      );
+      var metaText =
+        info.status === "visited"
+          ? info.tripCount + " 次"
+          : info.wishlistYear
+            ? "计划 " + info.wishlistYear
+            : "想去";
+      head.appendChild(
+        createEl(
+          "span",
+          compact ? "fp-pop-count" : "fp-detail-meta",
+          metaText,
+        ),
+      );
+      container.appendChild(head);
+
+      var list = createEl("div", compact ? "fp-pop-rows" : "fp-detail-rows");
+      if (info.yearDetails && info.yearDetails.length) {
+        info.yearDetails.forEach(function (yd) {
+          var row = createEl("div", compact ? "fp-pop-row" : "fp-detail-row");
+          row.appendChild(
+            createEl(
+              "span",
+              compact ? "fp-pop-year" : "fp-detail-key",
+              String(yd.year),
+            ),
+          );
+          if (yd.groups && yd.groups.length) {
+            var valWrap = createEl(
+              "span",
+              compact ? "fp-pop-places is-grouped" : "fp-detail-val is-grouped",
+            );
+            yd.groups.forEach(function (g) {
+              var line = createEl("span", "fp-group-line");
+              line.appendChild(
+                createEl("span", "fp-group-region", g.region + "："),
+              );
+              line.appendChild(document.createTextNode(g.places.join(" · ")));
+              valWrap.appendChild(line);
+            });
+            row.appendChild(valWrap);
+          } else {
+            row.appendChild(
+              createEl(
+                "span",
+                compact ? "fp-pop-places" : "fp-detail-val",
+                yd.text,
+              ),
+            );
+          }
+          list.appendChild(row);
+        });
+      } else if (info.wishlistNote) {
+        list.appendChild(
+          createEl(
+            "div",
+            compact ? "fp-pop-places" : "fp-detail-val",
+            info.wishlistNote,
+          ),
+        );
+      }
+      container.appendChild(list);
+    }
+
+    function renderYearDetail(container, yearItem) {
+      container.textContent = "";
+      if (!yearItem) return;
+
+      var head = createEl("div", "fp-detail-head");
+      head.appendChild(
+        createEl("span", "fp-detail-title", String(yearItem.year)),
+      );
+      head.appendChild(
+        createEl("span", "fp-detail-meta", yearItem.countryNames),
+      );
+      container.appendChild(head);
+
+      var list = createEl("div", "fp-detail-rows");
+      (yearItem.details || []).forEach(function (d) {
+        var row = createEl("div", "fp-detail-row");
+        row.appendChild(createEl("span", "fp-detail-key", d.country));
+        row.appendChild(createEl("span", "fp-detail-val", d.text));
+        list.appendChild(row);
+      });
+      container.appendChild(list);
+    }
+
+    function renderDefaultDetail() {
+      detailBody.textContent = "";
+      detailBody.appendChild(
+        createEl(
+          "span",
+          "fp-detail-placeholder",
+          "悬停或点选地图国家、下方时间轴查看具体地点",
+        ),
+      );
+    }
+
+    function positionPopover(clientX, clientY, targetEl) {
+      if (!popover || !canHover) return;
+      var stageRect = stage.getBoundingClientRect();
+      var anchorX;
+      var anchorY;
+      if (typeof clientX === "number" && typeof clientY === "number") {
+        anchorX = clientX - stageRect.left;
+        anchorY = clientY - stageRect.top;
+      } else if (targetEl) {
+        var tRect = targetEl.getBoundingClientRect();
+        anchorX = tRect.left - stageRect.left + tRect.width / 2;
+        anchorY = tRect.top - stageRect.top + tRect.height / 2;
+      } else {
+        anchorX = stageRect.width / 2;
+        anchorY = stageRect.height / 2;
+      }
+
+      var popW = popover.offsetWidth || 240;
+      var popH = popover.offsetHeight || 92;
+      var pad = 10;
+      var gap = 14;
+
+      var left = anchorX + gap;
+      if (left + popW > stageRect.width - pad) {
+        left = anchorX - popW - gap;
+      }
+      left = Math.max(pad, Math.min(stageRect.width - popW - pad, left));
+
+      var top = anchorY - popH / 2;
+      if (top < pad) top = pad;
+      if (top + popH > stageRect.height - pad) {
+        top = Math.max(pad, stageRect.height - popH - pad);
+      }
+
+      popover.style.left = Math.round(left) + "px";
+      popover.style.top = Math.round(top) + "px";
+    }
+
+    function showPopover(code, clientX, clientY, targetEl) {
+      if (!popover || !canHover) return;
+      var info = DATA.countries && DATA.countries[code];
+      if (!info) return;
+      renderCountryContent(popover, info, true);
+      popover.classList.add("is-open");
+      popover.setAttribute("aria-hidden", "false");
+      positionPopover(clientX, clientY, targetEl);
+    }
+
+    function hidePopover() {
+      if (!popover) return;
+      popover.classList.remove("is-open");
+      popover.setAttribute("aria-hidden", "true");
+    }
+
+    function applyState() {
+      var active = hovered || locked;
+      var hasFocus = active.type !== "all";
+      svg.classList.toggle("has-focus", hasFocus);
+
+      var activeCodes = Object.create(null);
+      var activeYearStr = null;
+
+      if (active.type === "country") {
+        activeCodes[active.code] = true;
+      } else if (active.type === "year") {
+        activeYearStr = String(active.year);
+        var yItem = timelineByYear[activeYearStr];
+        if (yItem) {
+          (yItem.countryCodes || []).forEach(function (c) {
+            activeCodes[c] = true;
+          });
+        }
+      }
+
+      countryNodes.forEach(function (node) {
+        var code = node.getAttribute("data-country");
+        var isActive = Boolean(code && activeCodes[code]);
+        node.classList.toggle("is-active", isActive);
+        var isLockedCountry =
+          locked.type === "country" && locked.code === code;
+        node.setAttribute("aria-pressed", String(isLockedCountry));
+      });
+
+      cityNodes.forEach(function (node) {
+        var code = node.getAttribute("data-country");
+        var years = (node.getAttribute("data-years") || "").split(",");
+        var show = false;
+        if (active.type === "country") {
+          show = code === active.code;
+        } else if (active.type === "year" && activeYearStr) {
+          show = years.indexOf(activeYearStr) !== -1;
+        }
+        node.classList.toggle("is-visible", show);
+      });
+
+      tlCards.forEach(function (card) {
+        var y = card.getAttribute("data-year");
+        var isSelected =
+          (locked.type === "all" && y === "all") ||
+          (locked.type === "year" && String(locked.year) === y);
+        var isHoveredCard =
+          hovered && hovered.type === "year" && String(hovered.year) === y;
+        var isActiveBar = isSelected && y !== "all" || isHoveredCard;
+        card.classList.toggle("is-selected", isSelected);
+        card.classList.toggle("is-active", Boolean(isActiveBar));
+        card.setAttribute("aria-pressed", String(isSelected));
+      });
+
+      if (active.type === "country") {
+        renderCountryContent(
+          detailBody,
+          DATA.countries && DATA.countries[active.code],
+          false,
+        );
+      } else if (active.type === "year") {
+        renderYearDetail(detailBody, timelineByYear[String(active.year)]);
+      } else {
+        renderDefaultDetail();
+      }
+
+      if (resetBtn) {
+        resetBtn.hidden = locked.type === "all";
+      }
+    }
+
+    function resetAll() {
+      locked = { type: "all" };
+      hovered = null;
+      hidePopover();
+      applyState();
+    }
+
+    // Bind country <path> and Singapore <g class="sg-marker"> events
+    countryNodes.forEach(function (node) {
+      var code = node.getAttribute("data-country");
+      if (!code) return;
+
+      node.addEventListener("pointerenter", function (e) {
+        if (!canHover || e.pointerType === "touch") return;
+        hovered = { type: "country", code: code };
+        applyState();
+        showPopover(code, e.clientX, e.clientY, node);
+      });
+
+      node.addEventListener("pointermove", function (e) {
+        if (!canHover || e.pointerType === "touch") return;
+        if (popover && popover.classList.contains("is-open")) {
+          positionPopover(e.clientX, e.clientY, node);
+        }
+      });
+
+      node.addEventListener("pointerleave", function () {
+        if (hovered && hovered.type === "country" && hovered.code === code) {
+          hovered = null;
+          hidePopover();
+          applyState();
+        }
+      });
+
+      function toggleCountryLock() {
+        if (locked.type === "country" && locked.code === code) {
+          locked = { type: "all" };
+        } else {
+          locked = { type: "country", code: code };
+        }
+        applyState();
+      }
+
+      node.addEventListener("click", function (e) {
+        e.stopPropagation();
+        toggleCountryLock();
+      });
+
+      node.addEventListener("keydown", function (e) {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          toggleCountryLock();
+        }
+      });
+    });
+
+    // Clicking empty map area unlocks if locked
+    svg.addEventListener("click", function (e) {
+      if (
+        locked.type !== "all" &&
+        e.target &&
+        !e.target.closest("[data-country]")
+      ) {
+        resetAll();
+      }
+    });
+
+    if (resetBtn) {
+      resetBtn.addEventListener("click", resetAll);
+    }
+
+    // Bind timeline card events
+    var dragMoved = false;
+
+    tlCards.forEach(function (card) {
+      var yAttr = card.getAttribute("data-year");
+      if (!yAttr) return;
+
+      card.addEventListener("pointerenter", function (e) {
+        if (!canHover || e.pointerType === "touch") return;
+        if (yAttr === "all") {
+          hovered = null;
+        } else {
+          hovered = { type: "year", year: Number(yAttr) };
+        }
+        hidePopover();
+        applyState();
+      });
+
+      card.addEventListener("pointerleave", function () {
+        if (hovered && hovered.type === "year") {
+          hovered = null;
+          applyState();
+        }
+      });
+
+      card.addEventListener("click", function () {
+        if (dragMoved) return;
+        hidePopover();
+        if (yAttr === "all") {
+          locked = { type: "all" };
+        } else {
+          var yr = Number(yAttr);
+          if (locked.type === "year" && locked.year === yr) {
+            locked = { type: "all" };
+          } else {
+            locked = { type: "year", year: yr };
+          }
+        }
+        hovered = null;
+        applyState();
+      });
+    });
+
+    // Escape unlocks map focus when no modal is open
+    window.addEventListener("keydown", function (e) {
+      if (e.key !== "Escape") return;
+      var cmdOpen =
+        document.getElementById("cmd-backdrop") &&
+        document.getElementById("cmd-backdrop").classList.contains("open");
+      var lbOpen =
+        document.getElementById("lb-backdrop") &&
+        document.getElementById("lb-backdrop").classList.contains("open");
+      if (!cmdOpen && !lbOpen && locked.type !== "all") {
+        resetAll();
+      }
+    });
+
+    // Horizontal Timeline Scroll Controls, Fades, Drag & Shift+Wheel
+    function updateScrollUI() {
+      var maxScroll = track.scrollWidth - track.clientWidth;
+      var hasOverflow = maxScroll > 4;
+      if (arrowsWrap) {
+        arrowsWrap.classList.toggle("is-hidden", !hasOverflow);
+      }
+      if (viewport) {
+        viewport.classList.toggle("has-fade-left", track.scrollLeft > 4);
+        viewport.classList.toggle(
+          "has-fade-right",
+          hasOverflow && track.scrollLeft < maxScroll - 4,
+        );
+      }
+      if (prevBtn) prevBtn.disabled = track.scrollLeft <= 2;
+      if (nextBtn) nextBtn.disabled = !hasOverflow || track.scrollLeft >= maxScroll - 2;
+    }
+
+    function scrollTrackBy(delta) {
+      track.scrollBy({
+        left: delta,
+        behavior: reducedMotion ? "auto" : "smooth",
+      });
+    }
+
+    if (prevBtn) {
+      prevBtn.addEventListener("click", function () {
+        scrollTrackBy(-340);
+      });
+    }
+    if (nextBtn) {
+      nextBtn.addEventListener("click", function () {
+        scrollTrackBy(340);
+      });
+    }
+
+    track.addEventListener("scroll", updateScrollUI, { passive: true });
+    window.addEventListener("resize", updateScrollUI, { passive: true });
+
+    // Shift + wheel horizontal scrolling
+    track.addEventListener(
+      "wheel",
+      function (e) {
+        if (e.shiftKey && Math.abs(e.deltaY) > 0) {
+          e.preventDefault();
+          track.scrollLeft += e.deltaY;
+        }
+      },
+      { passive: false },
+    );
+
+    // Mouse drag-to-scroll on desktop
+    var isDragging = false;
+    var startX = 0;
+    var startScrollLeft = 0;
+
+    track.addEventListener("pointerdown", function (e) {
+      if (e.pointerType !== "mouse" || e.button !== 0) return;
+      isDragging = true;
+      dragMoved = false;
+      startX = e.clientX;
+      startScrollLeft = track.scrollLeft;
+    });
+
+    window.addEventListener("pointermove", function (e) {
+      if (!isDragging) return;
+      var dx = e.clientX - startX;
+      if (Math.abs(dx) > 5) {
+        dragMoved = true;
+        track.classList.add("is-dragging");
+        track.scrollLeft = startScrollLeft - dx;
+      }
+    });
+
+    function endDrag() {
+      if (!isDragging) return;
+      isDragging = false;
+      track.classList.remove("is-dragging");
+      if (dragMoved) {
+        setTimeout(function () {
+          dragMoved = false;
+        }, 0);
+      }
+    }
+    window.addEventListener("pointerup", endDrag);
+    window.addEventListener("pointercancel", endDrag);
+
+    // Initialize state & scroll fade masks
+    applyState();
+    updateScrollUI();
+  })();
+</script>

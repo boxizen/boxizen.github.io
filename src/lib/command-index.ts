@@ -8,6 +8,7 @@ import {
   sections,
 } from "../config/site";
 import { entries, formatFullDate, formatYearMonth } from "../entries";
+import { buildTravelMapData, extractTripPlaces } from "./travel-map";
 
 export interface CommandItem {
   label: string;
@@ -47,6 +48,7 @@ function cleanMarkdown(body: string | undefined, max = 220): string {
 
 export async function buildCommandIndex(): Promise<CommandIndexPayload> {
   const about = await getEntry("pages", "about");
+  const travel = await getEntry("pages", "travel");
   const posts = await entries("posts");
   const trips = await entries("trips");
   const projects = await entries("projects");
@@ -79,6 +81,13 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
       keywords: "finance 理财 资产 配置 复盘 持仓",
     },
     {
+      label: "问问 AI：Boxi 去过哪些国家和城市",
+      hint: "ASK AI",
+      kind: "ask",
+      value: "Boxi 的旅行足迹去过哪些国家和城市",
+      keywords: "footprints travel map 足迹 国家 城市 世界地图 新西兰 日本 新加坡 泰国 韩国 印尼 中国",
+    },
+    {
       label: "切换工作室明暗主题（Light / Dark）",
       hint: "THEME",
       kind: "theme",
@@ -107,14 +116,14 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
       keywords: "writing posts 文章 洞察",
     },
     {
-      label: "跳转：04–05 旅途与亲子胶片",
-      hint: "ARCHIVE",
+      label: "跳转：04 我的足迹",
+      hint: "FOOTPRINTS",
       kind: "scroll",
-      value: "#v7-archive",
-      keywords: "archive trips family 旅途 亲子 胶片 影像",
+      value: "#v7-footprints",
+      keywords: "footprints travel map archive trips family 足迹 地图 世界地图 旅途 亲子 胶片 影像",
     },
     {
-      label: "跳转：06 个人工作台",
+      label: "跳转：05 个人工作台",
       hint: "SYSTEM",
       kind: "scroll",
       value: "#v7-system",
@@ -178,7 +187,7 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
 
   const aboutProse =
     cleanMarkdown(about?.body, 260) ||
-    `${SITE.heroTitleLines.join("")}。${SITE.heroSubtitle}`;
+    `${SITE.heroTitle}。${SITE.defaultDescription}`;
 
   docs.push({
     id: "profile-about",
@@ -262,6 +271,63 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
     });
   }
 
+  // Index footprints from pages/travel.md
+  if (travel?.data.publish && !travel.data.draft && travel.data.trips?.length) {
+    const travelData = buildTravelMapData(
+      travel.data.trips,
+      travel.data.wishlist ?? [],
+    );
+    const visitedCountries = Object.values(travelData.countries).filter(
+      (c) => c.status === "visited",
+    );
+    const allCountryNames = visitedCountries.map((c) => c.name).join("、");
+    const yearRange =
+      travelData.stats.yearMin && travelData.stats.yearMax
+        ? `${travelData.stats.yearMin}–${travelData.stats.yearMax}`
+        : "";
+    const allPlaceNames = [
+      ...new Set(
+        travel.data.trips.flatMap((t) =>
+          extractTripPlaces(t).map((p) => p.name),
+        ),
+      ),
+    ];
+
+    docs.push({
+      id: "footprints-overview",
+      section: "FOOTPRINTS",
+      title: `我的足迹 · ${travelData.stats.countryCount} 个国家、${travelData.stats.placeCount} 处地点`,
+      excerpt: `${yearRange ? `${yearRange} 年间` : ""}共走过 ${travelData.stats.countryCount} 个国家（${allCountryNames}），累计 ${travelData.stats.placeCount} 处地点。`,
+      keywords: `足迹 旅行 地图 世界地图 国家 城市 时间轴 travel footprints map ${allCountryNames} ${allPlaceNames.join(" ")}`,
+      href: "#v7-footprints",
+    });
+
+    for (const country of visitedCountries) {
+      const yearStr = country.years.join(" / ");
+      const detailSummary = country.yearDetails
+        .map((yd) => `${yd.year} 年（${yd.text}）`)
+        .join("；");
+      const countryPlaces = [
+        ...new Set(
+          travel.data.trips
+            .filter((t) => t.countryCode.toUpperCase() === country.code)
+            .flatMap((t) => [
+              ...(t.groups ?? []).map((g) => g.region),
+              ...extractTripPlaces(t).map((p) => p.name),
+            ]),
+        ),
+      ];
+      docs.push({
+        id: `footprints-${country.code}`,
+        section: "FOOTPRINTS",
+        title: `足迹 · ${country.name}（${yearStr}）`,
+        excerpt: `共到访${country.name} ${country.tripCount} 次：${detailSummary}。`,
+        keywords: `${country.name} ${country.code} ${country.years.join(" ")} ${countryPlaces.join(" ")} 足迹 旅行 地图 footprints travel`,
+        href: "#v7-footprints",
+      });
+    }
+  }
+
   const realTripsWithCover = trips.filter(
     (t) => !t.sample && Boolean(t.data.cover),
   );
@@ -298,8 +364,8 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
         section: "ARCHIVE",
         title: photo.title,
         excerpt: photo.desc,
-        keywords: `${photo.code} ${photo.alt} 胶片 影像 旅途 亲子 archive`,
-        href: "#v7-archive",
+        keywords: `${photo.code} ${photo.alt} 胶片 影像 旅途 亲子 足迹 footprints archive`,
+        href: "#v7-footprints",
       });
     }
   }

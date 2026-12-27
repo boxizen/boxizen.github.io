@@ -20,6 +20,37 @@ const article = {
   cover: s.optional(),
 };
 
+const travelPlace = z.union([
+  s,
+  z.object({
+    name: s,
+    coords: z.tuple([z.number(), z.number()]).optional(),
+  }),
+]);
+
+const travelGroup = z.object({
+  region: s,
+  places: z.array(travelPlace),
+});
+
+const travelTrip = z.object({
+  year: z.coerce.number().int(),
+  countryCode: s.min(2),
+  country: s.min(1),
+  places: z.array(travelPlace).optional(),
+  groups: z.array(travelGroup).optional(),
+});
+
+const travelWishlistItem = z.union([
+  s,
+  z.object({
+    year: z.coerce.number().int().optional(),
+    countryCode: s.min(2),
+    country: s.min(1),
+    note: s.optional(),
+  }),
+]);
+
 function collection<T extends z.ZodRawShape>(name: string, fields: T) {
   return defineCollection({
     loader: glob({
@@ -35,6 +66,7 @@ function collection<T extends z.ZodRawShape>(name: string, fields: T) {
 export const collections = {
   pages: collection("pages", {
     title,
+    subtitle: s.optional(),
     tagline: s.optional(),
     status: s.optional(),
     breadcrumb: s.optional(),
@@ -42,10 +74,16 @@ export const collections = {
     signoff: s.optional(),
     sideQuestTitle: s.optional(),
     sideQuestBody: s.optional(),
-    quests: z.array(z.object({ time: s, done: b.optional(), text: s })),
-    socials: z.array(
-      z.object({ label: s, handle: s, url, placeholder: b.optional() }),
-    ),
+    quests: z
+      .array(z.object({ time: s, done: b.optional(), text: s }))
+      .optional(),
+    socials: z
+      .array(
+        z.object({ label: s, handle: s, url, placeholder: b.optional() }),
+      )
+      .optional(),
+    trips: z.array(travelTrip).optional(),
+    wishlist: z.array(travelWishlistItem).optional().default([]),
     updated: date.optional(),
   }),
   posts: collection("posts", {

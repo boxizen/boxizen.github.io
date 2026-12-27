@@ -1,0 +1,154 @@
+---
+publish: true
+title: 我的足迹
+subtitle: 去过的地方
+updated: 2026-12-27
+trips:
+  - year: 2018
+    countryCode: JP
+    country: 日本
+    places:
+      - name: 京都
+        coords:
+          - 135.7681
+          - 35.0116
+      - name: 奈良
+        coords:
+          - 135.8048
+          - 34.6851
+      - name: 大阪
+        coords:
+          - 135.5023
+          - 34.6937
+  - year: 2019
+    countryCode: JP
+    country: 日本
+    places:
+      - name: 箱根
+        coords:
+          - 139.1069
+          - 35.2324
+      - name: 东京
+        coords:
+          - 139.6917
+          - 35.6895
+  - year: 2019
+    countryCode: TH
+    country: 泰国
+    places:
+      - name: 皮皮岛
+        coords:
+          - 98.7784
+          - 7.7407
+      - name: 普吉岛
+        coords:
+          - 98.3923
+          - 7.8804
+  - year: 2019
+    countryCode: JP
+    country: 日本
+    places:
+      - name: 宫古岛
+        coords:
+          - 125.2811
+          - 24.8055
+      - name: 那霸
+        coords:
+          - 127.6792
+          - 26.2124
+  - year: 2021
+    countryCode: CN
+    country: 中国
+    places:
+      - name: 重庆
+        coords:
+          - 106.5516
+          - 29.563
+  - year: 2024
+    countryCode: TH
+    country: 泰国
+    places:
+      - name: 清迈
+        coords:
+          - 98.9853
+          - 18.7883
+      - name: 曼谷
+        coords:
+          - 100.5018
+          - 13.7563
+  - year: 2024
+    countryCode: KR
+    country: 韩国
+    places:
+      - name: 釜山
+        coords:
+          - 129.0756
+          - 35.1796
+  - year: 2024
+    countryCode: JP
+    country: 日本
+    places:
+      - name: 福冈
+        coords:
+          - 130.4017
+          - 33.5902
+  - year: 2025
+    countryCode: ID
+    country: 印度尼西亚
+    places:
+      - name: 雅加达
+        coords:
+          - 106.8456
+          - -6.2088
+  - year: 2025
+    countryCode: SG
+    country: 新加坡
+    places:
+      - name: 新加坡
+        coords:
+          - 103.8198
+          - 1.3521
+  - year: 2026
+    countryCode: CN
+    country: 中国
+    places:
+      - name: 上海 · 新江湾
+        coords:
+          - 121.506
+          - 31.326
+      - name: 北京 · 清河
+        coords:
+          - 116.342
+          - 40.032
+  - year: 2026
+    countryCode: NZ
+    country: 新西兰
+    groups:
+      - region: 南岛
+        places:
+          - name: 皇后镇
+            coords:
+              - 168.6626
+              - -45.0312
+          - name: Tekapo
+            coords:
+              - 170.4771
+              - -44.0047
+          - name: Wanaka
+            coords:
+              - 169.1321
+              - -44.7032
+          - name: 基督城
+            coords:
+              - 172.6362
+              - -43.5321
+      - region: 北岛
+        places:
+          - name: 奥克兰
+            coords:
+              - 174.7633
+              - -36.8485
+wishlist: []
+---
+
+用一张世界地图和一条横向时间轴，记录去过的地方。以后每走过一座新城市，在 Obsidian 的 `pages/travel.md` 中新增一行并执行 `pnpm sync`，地图即可自动点亮。

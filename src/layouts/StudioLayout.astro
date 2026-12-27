@@ -14,7 +14,7 @@ import { buildCommandIndex } from "../lib/command-index";
 export interface Props {
   title?: string;
   description?: string;
-  current?: "home" | "works" | "writing" | "archive" | "system";
+  current?: "home" | "works" | "writing" | "footprints" | "system";
   isHome?: boolean;
 }
 
@@ -342,7 +342,7 @@ const commandIndex = await buildCommandIndex();
             showHero(heroIdx + 1);
           });
 
-        // 5. Quiet Inline Accordion in 06 System
+        // 5. Quiet Inline Accordion in 05 System
         var sysRows = document.querySelectorAll("#sys-table .sys-row");
         sysRows.forEach(function (row) {
           var trigger = row.querySelector(".sys-trigger");

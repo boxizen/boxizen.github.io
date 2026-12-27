@@ -35,6 +35,15 @@
   --c-footer-btn-bg-hover: #ffffff;
   --c-footer-ico: #5a5a56;
   --c-footer-shadow: 0 6px 18px rgba(20, 20, 20, 0.06);
+  --map-land: #e7e5de;
+  --map-stroke: #f5f4f0;
+  --map-visited: #6f7f5c;
+  --map-visited-active: #4f5e3f;
+  --map-wishlist: #c27653;
+  --map-wishlist-active: #a35c3b;
+  --map-dim-opacity: 0.3;
+  --map-accent: #e89d1f;
+  --map-accent-text: #9a5f06;
   color-scheme: light;
 }
 
@@ -61,6 +70,15 @@ html.is-dark {
   --c-footer-btn-bg-hover: #1b1b21;
   --c-footer-ico: #9e9ea6;
   --c-footer-shadow: 0 8px 22px rgba(0, 0, 0, 0.32);
+  --map-land: #1d1d23;
+  --map-stroke: #0c0c0e;
+  --map-visited: #7e9368;
+  --map-visited-active: #9db485;
+  --map-wishlist: #d48662;
+  --map-wishlist-active: #e29d7c;
+  --map-dim-opacity: 0.28;
+  --map-accent: #e89d1f;
+  --map-accent-text: #e89d1f;
   color-scheme: dark;
 }
 
@@ -250,12 +268,12 @@ body {
   background: var(--c-muted);
 }
 .hero-h1 {
-  font-size: clamp(36px, 4.5vw, 56px);
+  font-size: clamp(32px, 4.1vw, 48px);
   font-weight: 700;
   letter-spacing: -0.025em;
-  line-height: 1.22;
+  line-height: 1.24;
   color: var(--c-ink);
-  margin: 0 0 22px;
+  margin: 0 0 36px;
 }
 /* 2. Staggered Hero Entrance (80ms steps) + Single Warm-Gold Period Glow */
 .hero-stagger {
@@ -659,6 +677,545 @@ html.is-dark .hero-img {
   font-size: 11px;
   letter-spacing: 0.06em;
   color: var(--c-faint);
+}
+
+/* =====================================================================
+   04. Footprints: Build-Time Vector World Map + Horizontal Timeline
+   ===================================================================== */
+.footprints-col {
+  min-width: 0;
+}
+.fp-eyebrow {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px 16px;
+  margin-bottom: 14px;
+}
+.fp-stats {
+  margin: 0;
+  font-size: 13px;
+  color: var(--c-muted);
+  font-variant-numeric: tabular-nums;
+}
+.fp-stat-num {
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--c-ink);
+}
+.fp-stat-sep {
+  margin: 0 6px;
+  color: var(--c-faint);
+}
+.fp-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 12px;
+  color: var(--c-muted);
+}
+.fp-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.fp-legend-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+  flex: none;
+}
+.fp-legend-dot.is-visited {
+  background: var(--map-visited);
+}
+.fp-legend-dot.is-wishlist {
+  background: var(--map-wishlist);
+}
+
+.fp-map-stage {
+  position: relative;
+  width: 100%;
+  margin-bottom: 12px;
+}
+.fp-map-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 820 / 400;
+  overflow: hidden;
+  user-select: none;
+}
+.map-country {
+  fill: var(--map-land);
+  stroke: var(--map-stroke);
+  stroke-width: 0.6;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.map-country.is-visited {
+  fill: var(--map-visited);
+  cursor: pointer;
+  transition: opacity 0.24s var(--ease-studio);
+}
+.map-country.is-wishlist {
+  fill: var(--map-wishlist);
+  cursor: pointer;
+  transition: opacity 0.24s var(--ease-studio);
+}
+.fp-map-svg.has-focus .map-country.is-visited:not(.is-active),
+.fp-map-svg.has-focus .map-country.is-wishlist:not(.is-active),
+.fp-map-svg.has-focus .sg-marker:not(.is-active) {
+  opacity: var(--map-dim-opacity);
+}
+.map-country.is-visited.is-active {
+  fill: var(--map-visited-active);
+  opacity: 1;
+}
+.map-country.is-wishlist.is-active {
+  fill: var(--map-wishlist-active);
+  opacity: 1;
+}
+.fp-map-svg [data-country]:focus-visible {
+  outline: none;
+  stroke: var(--c-focus-ring);
+  stroke-width: 1.8;
+}
+
+/* Singapore Small-Country Marker */
+.sg-marker {
+  cursor: pointer;
+  transition: opacity 0.24s var(--ease-studio);
+}
+.sg-hit {
+  fill: transparent;
+  cursor: pointer;
+}
+.sg-ring {
+  fill: none;
+  stroke: var(--map-visited);
+  stroke-width: 1;
+  opacity: 0.45;
+  pointer-events: none;
+}
+.sg-dot {
+  fill: var(--map-visited);
+  stroke: var(--map-stroke);
+  stroke-width: 1;
+  pointer-events: none;
+}
+.sg-marker.is-wishlist .sg-dot {
+  fill: var(--map-wishlist);
+}
+.sg-marker.is-wishlist .sg-ring {
+  stroke: var(--map-wishlist);
+}
+.sg-marker.is-active .sg-dot {
+  fill: var(--map-visited-active);
+}
+.sg-marker.is-active .sg-ring {
+  stroke: var(--map-visited-active);
+  opacity: 0.72;
+}
+.sg-marker.is-wishlist.is-active .sg-dot {
+  fill: var(--map-wishlist-active);
+}
+.sg-marker.is-wishlist.is-active .sg-ring {
+  stroke: var(--map-wishlist-active);
+}
+.fp-map-svg .sg-marker:focus-visible {
+  outline: none;
+  stroke: none;
+}
+.fp-map-svg .sg-marker:focus-visible .sg-ring {
+  stroke: var(--c-focus-ring);
+  stroke-width: 1.8;
+  opacity: 1;
+}
+
+/* City Micro-Coordinate Dots (GPU transform & opacity only) */
+.city-anchor {
+  pointer-events: none;
+}
+.city-pin {
+  fill: var(--map-accent);
+  stroke: var(--map-stroke);
+  stroke-width: 1;
+  opacity: 0;
+  transform: scale(0.4);
+  transition:
+    transform 0.28s var(--ease-studio),
+    opacity 0.22s var(--ease-studio);
+  will-change: transform, opacity;
+}
+.city-anchor.is-visible .city-pin {
+  opacity: 1;
+  transform: scale(1);
+}
+
+/* Desktop Hover Popover */
+.fp-popover {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 15;
+  max-width: 280px;
+  min-width: 172px;
+  padding: 11px 13px;
+  background: var(--c-surface);
+  border: 1px solid var(--c-line);
+  border-radius: 8px;
+  box-shadow: 0 10px 28px rgba(20, 20, 20, 0.08);
+  pointer-events: none;
+  opacity: 0;
+  transform: translate3d(0, 4px, 0);
+  transition:
+    opacity 0.18s var(--ease-studio),
+    transform 0.18s var(--ease-studio);
+  will-change: transform, opacity;
+}
+html.is-dark .fp-popover {
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.44);
+}
+.fp-popover.is-open {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+@media (hover: none) {
+  .fp-popover {
+    display: none !important;
+  }
+}
+.fp-pop-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  padding-bottom: 6px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--c-line);
+}
+.fp-pop-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--c-ink);
+}
+.fp-pop-count {
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 10.5px;
+  color: var(--map-accent-text);
+  white-space: nowrap;
+}
+.fp-pop-rows {
+  display: grid;
+  gap: 4px;
+}
+.fp-pop-row {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+  font-size: 12px;
+  line-height: 1.55;
+}
+.fp-pop-year {
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 11px;
+  color: var(--c-muted);
+  font-variant-numeric: tabular-nums;
+}
+.fp-pop-places {
+  color: var(--c-body);
+}
+.fp-group-line {
+  display: block;
+}
+.fp-group-region {
+  color: var(--c-ink);
+  font-weight: 500;
+}
+
+/* Quiet Fixed Detail Bar Below Map */
+.fp-detail-bar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--c-line);
+  border-radius: 6px;
+  background: var(--c-footer-btn-bg);
+  min-height: 48px;
+}
+.fp-detail-body {
+  flex: 1;
+  min-width: 0;
+}
+.fp-detail-placeholder {
+  display: block;
+  font-size: 12.5px;
+  line-height: 1.75;
+  color: var(--c-muted);
+}
+.fp-detail-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+  margin-bottom: 5px;
+}
+.fp-detail-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--c-ink);
+  font-variant-numeric: tabular-nums;
+}
+.fp-detail-meta {
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 11px;
+  color: var(--map-accent-text);
+}
+.fp-detail-rows {
+  display: grid;
+  gap: 4px;
+}
+.fp-detail-row {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  gap: 10px;
+  align-items: baseline;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.fp-detail-key {
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 11px;
+  color: var(--c-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.fp-detail-val {
+  color: var(--c-body);
+}
+.fp-reset-btn {
+  appearance: none;
+  flex: none;
+  border: 1px solid var(--c-line);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--c-muted);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 4px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    opacity 0.18s ease,
+    transform 0.18s var(--ease-studio);
+}
+.fp-reset-btn:hover {
+  color: var(--c-ink);
+  border-color: var(--c-line-strong);
+}
+.fp-reset-btn:active {
+  transform: scale(0.97);
+}
+.fp-reset-btn[hidden] {
+  display: none;
+}
+
+/* Horizontal Scrollable Timeline */
+.fp-timeline-wrap {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--c-line);
+}
+.fp-tl-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.fp-tl-kicker {
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  color: var(--c-faint);
+}
+.fp-tl-arrows {
+  transition: opacity 0.18s ease;
+}
+.fp-tl-arrows.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+.s-arrow:disabled {
+  opacity: 0.32;
+  cursor: default;
+}
+.s-arrow:disabled:hover {
+  border-color: var(--c-line);
+  color: var(--c-muted);
+}
+
+.fp-tl-viewport {
+  position: relative;
+  overflow: hidden;
+}
+.fp-tl-viewport::before,
+.fp-tl-viewport::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 30px;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+.fp-tl-viewport::before {
+  left: 0;
+  background: linear-gradient(90deg, var(--c-bg) 0%, transparent 100%);
+}
+.fp-tl-viewport::after {
+  right: 0;
+  background: linear-gradient(270deg, var(--c-bg) 0%, transparent 100%);
+}
+.fp-tl-viewport.has-fade-left::before {
+  opacity: 1;
+}
+.fp-tl-viewport.has-fade-right::after {
+  opacity: 1;
+}
+
+.fp-tl-track {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x proximity;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  padding: 2px 1px 4px;
+  cursor: grab;
+}
+.fp-tl-track::-webkit-scrollbar {
+  display: none;
+}
+.fp-tl-track.is-dragging {
+  cursor: grabbing;
+  user-select: none;
+  scroll-snap-type: none;
+}
+
+.fp-tl-card {
+  position: relative;
+  appearance: none;
+  flex: 0 0 176px;
+  min-width: 176px;
+  scroll-snap-align: start;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  background: var(--c-footer-btn-bg);
+  border: 1px solid var(--c-line);
+  border-radius: 6px;
+  padding: 11px 13px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  cursor: pointer;
+  overflow: hidden;
+  transition: transform 0.22s var(--ease-studio);
+}
+.fp-tl-card::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--map-accent);
+  opacity: 0;
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  transition:
+    transform 0.24s var(--ease-studio),
+    opacity 0.2s var(--ease-studio);
+}
+.fp-tl-card.is-active::after,
+.fp-tl-card.is-selected::after {
+  opacity: 1;
+  transform: scaleX(1);
+}
+.fp-tl-card.is-all.is-selected::after {
+  background: var(--map-visited);
+}
+.fp-tl-card.is-selected {
+  border-color: var(--c-line-strong);
+  background: var(--c-surface);
+}
+@media (hover: hover) and (pointer: fine) {
+  .fp-tl-card:hover {
+    transform: translateY(-1px);
+  }
+}
+.fp-tl-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.fp-tl-year {
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--c-muted);
+  font-variant-numeric: tabular-nums;
+}
+.fp-tl-card.is-active .fp-tl-year,
+.fp-tl-card.is-selected .fp-tl-year {
+  color: var(--map-accent-text);
+}
+.fp-tl-card.is-all.is-selected .fp-tl-year {
+  color: var(--c-ink);
+}
+.fp-tl-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--map-visited);
+  flex: none;
+}
+.fp-tl-countries {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--c-ink);
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fp-tl-places {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--c-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* 44px Whitespace + Hairline Divider Between Footprints Map & 35mm Gallery */
+.fp-gallery-divider {
+  margin-top: 44px;
+  padding-top: 44px;
+  border-top: 1px solid var(--c-line);
 }
 
 /* 5. Pure 2x2 35mm Photobook Grid + Gentle Parallax & Hover Lift */
@@ -1586,7 +2143,29 @@ html.is-dark .hero-img {
     padding-bottom: 52px;
   }
   .hero-h1 {
-    font-size: clamp(32px, 8.8vw, 40px);
+    font-size: clamp(30px, 8.2vw, 38px);
+    margin-bottom: 28px;
+  }
+  .fp-tl-card {
+    flex: 0 0 156px;
+    min-width: 156px;
+    padding: 10px 11px 11px;
+  }
+  .fp-detail-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .fp-reset-btn {
+    align-self: flex-start;
+  }
+  .fp-detail-row {
+    grid-template-columns: 48px minmax(0, 1fr);
+    gap: 8px;
+  }
+  .fp-gallery-divider {
+    margin-top: 36px;
+    padding-top: 36px;
   }
   .mast-right {
     gap: 14px 18px;
@@ -1672,9 +2251,25 @@ html.is-dark .hero-img {
   .sys-plus,
   .toast,
   .sys-dot,
-  .ai-caret {
+  .ai-caret,
+  .map-country,
+  .sg-marker,
+  .city-pin,
+  .fp-popover,
+  .fp-tl-card,
+  .fp-tl-card::after,
+  .fp-tl-viewport::before,
+  .fp-tl-viewport::after,
+  .fp-tl-arrows,
+  .fp-reset-btn {
     animation: none !important;
     transition: none !important;
+  }
+  .fp-tl-track {
+    scroll-behavior: auto;
+  }
+  .city-anchor.is-visible .city-pin {
+    transform: none;
   }
   .reveal,
   .hero-stagger {

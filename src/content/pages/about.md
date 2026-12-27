@@ -1,7 +1,7 @@
 ---
 publish: true
 title: Boxi
-tagline: 技术、想法和一些真实记录。
+tagline: 所见，所思，所创。
 status: LV.9 Engineer · 在线探索中
 breadcrumb: boxi / home
 calloutIcon: 🧭
