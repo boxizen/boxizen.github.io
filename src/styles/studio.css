@@ -23,6 +23,7 @@
   --c-line-strong: #141414;
   --c-gold: #e89d1f;
   --c-gold-soft: rgba(232, 157, 31, 0.24);
+  --c-focus-ring: #9a5f06;
   --c-hover: rgba(20, 20, 20, 0.026);
   --c-btn-bg: #141414;
   --c-btn-fg: #f5f4f0;
@@ -48,6 +49,7 @@ html.is-dark {
   --c-line-strong: #e4e3df;
   --c-gold: #e89d1f;
   --c-gold-soft: rgba(232, 157, 31, 0.34);
+  --c-focus-ring: #e89d1f;
   --c-hover: rgba(255, 255, 255, 0.03);
   --c-btn-bg: #f3f2ee;
   --c-btn-fg: #0c0c0e;
@@ -106,7 +108,7 @@ body {
 .v7-root a:focus-visible,
 .v7-root button:focus-visible,
 .v7-root [tabindex="0"]:focus-visible {
-  outline: 2px solid var(--c-gold);
+  outline: 2px solid var(--c-focus-ring);
   outline-offset: 2px;
 }
 
@@ -587,7 +589,6 @@ html.is-dark .hero-img {
   padding: 17px 6px 17px 12px;
   border-bottom: 1px solid var(--c-line);
   cursor: pointer;
-  transition: background-color 0.18s ease;
 }
 .idx-row:active {
   background: var(--c-hover);
@@ -622,9 +623,7 @@ html.is-dark .hero-img {
   font-size: 13px;
   color: var(--c-muted);
   text-align: right;
-  transition:
-    transform 0.22s var(--ease-studio),
-    color 0.18s ease;
+  transition: transform 0.22s var(--ease-studio);
 }
 @media (hover: hover) and (pointer: fine) {
   .idx-row:hover {
@@ -688,7 +687,6 @@ html.is-dark .hero-img {
   height: 100%;
   object-fit: cover;
   filter: saturate(0.78) contrast(1.02);
-  transition: filter 0.35s ease;
   will-change: transform;
 }
 @media (hover: hover) and (pointer: fine) {
@@ -1212,6 +1210,7 @@ html.is-dark .hero-img {
 }
 .v7-root a.footer-btn,
 .footer-btn {
+  position: relative;
   appearance: none;
   display: inline-flex;
   align-items: center;
@@ -1228,12 +1227,20 @@ html.is-dark .hero-img {
   color: var(--c-ink);
   white-space: nowrap;
   cursor: pointer;
-  transition:
-    transform 0.22s var(--ease-studio),
-    border-color 0.18s ease,
-    background-color 0.18s ease,
-    box-shadow 0.22s var(--ease-studio);
+  transition: transform 0.22s var(--ease-studio);
   will-change: transform;
+}
+.v7-root a.footer-btn::after,
+.footer-btn::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  box-shadow: var(--c-footer-shadow);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s var(--ease-studio);
+  will-change: opacity;
 }
 .footer-btn-muted {
   opacity: 0.6;
@@ -1253,13 +1260,11 @@ html.is-dark .hero-img {
   stroke-linecap: round;
   stroke-linejoin: round;
   flex: none;
-  transition: stroke 0.18s ease;
 }
 .footer-hint {
   font-size: 12px;
   font-weight: 400;
   color: var(--c-footer-hint);
-  transition: color 0.18s ease;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -1267,8 +1272,11 @@ html.is-dark .hero-img {
   .footer-btn:not(.footer-btn-muted):hover {
     background: var(--c-footer-btn-bg-hover);
     border-color: var(--c-line-strong);
-    box-shadow: var(--c-footer-shadow);
     transform: translateY(-2px);
+  }
+  .v7-root a.footer-btn:hover::after,
+  .footer-btn:not(.footer-btn-muted):hover::after {
+    opacity: 1;
   }
   .v7-root a.footer-btn:hover .footer-ico,
   .footer-btn:not(.footer-btn-muted):hover .footer-ico {
@@ -1288,11 +1296,6 @@ html.is-dark .hero-img {
 .footer-btn.is-copied,
 .footer-btn.is-copied:hover {
   border-color: var(--c-gold);
-  transition:
-    transform 0.22s var(--ease-studio),
-    border-color 0s linear,
-    background-color 0.18s ease,
-    box-shadow 0.22s var(--ease-studio);
 }
 .footer-btn.is-copied .footer-ico {
   stroke: var(--c-ink);
@@ -1300,7 +1303,6 @@ html.is-dark .hero-img {
 .footer-btn.is-copied .footer-hint {
   color: var(--c-footer-hint-accent);
   font-weight: 500;
-  transition: color 0s linear;
 }
 
 .footer-meta {
@@ -1659,6 +1661,7 @@ html.is-dark .hero-img {
   .plate-hover-zoom,
   .plate img,
   .footer-btn,
+  .footer-btn::after,
   .footer-ico,
   .footer-hint,
   .cmd-backdrop,
