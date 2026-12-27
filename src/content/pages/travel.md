@@ -148,7 +148,17 @@ trips:
             coords:
               - 174.7633
               - -36.8485
-wishlist: []
+wishlist:
+  - year: 2027
+    month: "2027.10"
+    countryCode: CH
+    country: 瑞士
+    note: 2027年10月计划行程
+  - year: 2027
+    month: "2027.10"
+    countryCode: FR
+    country: 法国
+    note: 2027年10月计划行程
 ---
 
 用一张世界地图和一条横向时间轴，记录去过的地方。以后每走过一座新城市，在 Obsidian 的 `pages/travel.md` 中新增一行并执行 `pnpm sync`，地图即可自动点亮。

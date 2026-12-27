@@ -12,7 +12,10 @@ const slides = SITE.heroSlides;
     <h1 class="hero-h1 hero-stagger" style="--stagger-i: 1">
       {SITE.heroTitle}<span class="hero-period">。</span>
     </h1>
-    <div class="hero-actions hero-stagger" style="--stagger-i: 2">
+    <p class="hero-sub hero-stagger" style="--stagger-i: 2">
+      {SITE.heroSub}
+    </p>
+    <div class="hero-actions hero-stagger" style="--stagger-i: 3">
       <a class="btn-solid btn-magnetic" href="#v7-profile" data-magnetic>
         <span>了解更多</span>
         <span class="btn-arrow" aria-hidden="true">↓</span>
@@ -23,7 +26,7 @@ const slides = SITE.heroSlides;
     </div>
   </div>
 
-  <div class="hero-media hero-stagger" style="--stagger-i: 3">
+  <div class="hero-media hero-stagger" style="--stagger-i: 4">
     <div class="hero-stage" id="hero-stage">
       {
         slides.map((slide, idx) => (

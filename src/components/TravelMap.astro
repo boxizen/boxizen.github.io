@@ -20,15 +20,25 @@ const {
 
 const defaultPaths = paths.filter((p) => p.status === "default");
 const interactivePaths = paths.filter((p) => p.status !== "default");
+const visitedIndex = countryIndex.filter((c) => c.status === "visited");
+const wishlistIndex = countryIndex.filter((c) => c.status === "wishlist");
 
+const endSpan = stats.timelineEnd || (stats.yearMax ? String(stats.yearMax) : "");
 const yearSpan =
-  stats.yearMin && stats.yearMax
-    ? stats.yearMin === stats.yearMax
+  stats.yearMin && endSpan
+    ? String(stats.yearMin) === endSpan
       ? String(stats.yearMin)
-      : `${stats.yearMin} — ${stats.yearMax}`
+      : `${stats.yearMin} — ${endSpan}`
     : "";
 
-const defaultSummaryMain = `全部 · ${stats.countryCount} 个国家 · ${stats.placeCount} 处地点${yearSpan ? `（${yearSpan}）` : ""}`;
+const allCardSummary =
+  stats.wishlistCount > 0
+    ? `${stats.countryCount} 国已去 · ${stats.wishlistCount} 国计划`
+    : `${stats.countryCount} 国 · ${stats.placeCount} 地`;
+
+const defaultSummaryMain = `全部 · ${stats.countryCount} 个国家 · ${stats.placeCount} 处地点${
+  stats.wishlistCount > 0 ? ` · ${stats.wishlistCount} 处计划` : ""
+}${yearSpan ? `（${yearSpan}）` : ""}`;
 const defaultSummaryHint = "点击地图、国家索引或时间轴锁定查看具体城市";
 
 const clientPayload = JSON.stringify({
@@ -48,6 +58,14 @@ const clientPayload = JSON.stringify({
       <span class="fp-stat-num">{stats.countryCount}</span> 个国家
       <span class="fp-stat-sep" aria-hidden="true">·</span>
       <span class="fp-stat-num">{stats.placeCount}</span> 处地点
+      {
+        stats.wishlistCount > 0 && (
+          <>
+            <span class="fp-stat-sep" aria-hidden="true">·</span>
+            <span class="fp-stat-num">{stats.wishlistCount}</span> 处计划
+          </>
+        )
+      }
     </p>
     <div class="fp-eyebrow-right">
       <div class="fp-legend" aria-label="地图图例">
@@ -58,7 +76,7 @@ const clientPayload = JSON.stringify({
           stats.hasWishlist && (
             <span class="fp-legend-item">
               <span class="fp-legend-dot is-wishlist" aria-hidden="true" />
-              想去
+              计划
             </span>
           )
         }
@@ -95,7 +113,7 @@ const clientPayload = JSON.stringify({
         id="fp-map-svg"
         viewBox={`0 0 ${viewBox.width} ${viewBox.height}`}
         role="img"
-        aria-label={`世界足迹地图：已点亮 ${stats.countryCount} 个国家、${stats.placeCount} 处地点`}
+        aria-label={`世界足迹地图：已点亮 ${stats.countryCount} 个国家、${stats.placeCount} 处地点${stats.wishlistCount > 0 ? `，另有 ${stats.wishlistCount} 处计划` : ""}`}
       >
         <g class="map-land-layer" aria-hidden="true">
           {
@@ -112,7 +130,7 @@ const clientPayload = JSON.stringify({
               const aria = info
                 ? info.status === "visited"
                   ? `${info.name}，去过 ${info.tripCount} 次，按回车查看足迹地点`
-                  : `${info.name}，计划前往`
+                  : `${info.name}，${info.wishlistMonth || info.wishlistYear || ""} 计划前往`
                 : p.name;
               return (
                 <path
@@ -230,7 +248,7 @@ const clientPayload = JSON.stringify({
       全部
     </button>
     {
-      countryIndex.map((c) => (
+      visitedIndex.map((c) => (
         <>
           <span class="fp-cidx-sep" aria-hidden="true">
             ·
@@ -251,9 +269,38 @@ const clientPayload = JSON.stringify({
         </>
       ))
     }
+    {
+      wishlistIndex.length > 0 && (
+        <>
+          <span class="fp-cidx-divider" aria-hidden="true" />
+          {wishlistIndex.map((c, idx) => (
+            <>
+              {idx > 0 && (
+                <span class="fp-cidx-sep" aria-hidden="true">
+                  ·
+                </span>
+              )}
+              <button
+                type="button"
+                class="fp-cidx-btn is-planned"
+                data-country={c.code}
+                aria-pressed="false"
+              >
+                <span
+                  class="fp-cidx-dot"
+                  style={`--country-fill: ${c.colorVar}`}
+                  aria-hidden="true"
+                />
+                <span>{c.name}</span>
+              </button>
+            </>
+          ))}
+        </>
+      )
+    }
   </div>
 
-  <!-- Horizontal Scrollable Timeline (Physically Above Detail Readout: 0px Vertical Shift Guaranteed) -->
+  <!-- Compact 2-Line Horizontal Scrollable Timeline (Physically Above Detail Readout: 0px Shift) -->
   <div class="fp-timeline-wrap" id="fp-timeline-wrap">
     <div class="fp-tl-head">
       <span class="fp-tl-kicker">
@@ -292,27 +339,26 @@ const clientPayload = JSON.stringify({
             <span class="fp-tl-year">全部</span>
             <span class="fp-tl-dot" aria-hidden="true"></span>
           </span>
-          <span class="fp-tl-countries">{stats.countryCount} 个国家</span>
-          <span class="fp-tl-places"
-            >{stats.placeCount} 处地点{yearSpan ? ` · ${yearSpan}` : ""}</span
-          >
+          <span class="fp-tl-countries">{allCardSummary}</span>
         </button>
 
         {
           timeline.map((item) => (
             <button
               type="button"
-              class="fp-tl-card"
-              data-year={String(item.year)}
+              class:list={[
+                "fp-tl-card",
+                { "is-planned": item.status === "wishlist" },
+              ]}
+              data-year={item.key}
               data-countries={item.countryCodes.join(",")}
               aria-pressed="false"
             >
               <span class="fp-tl-top">
-                <span class="fp-tl-year">{item.year}</span>
+                <span class="fp-tl-year">{item.label}</span>
                 <span class="fp-tl-dot" aria-hidden="true" />
               </span>
               <span class="fp-tl-countries">{item.countryNames}</span>
-              <span class="fp-tl-places">{item.placesSummary}</span>
             </button>
           ))
         }
@@ -372,9 +418,9 @@ const clientPayload = JSON.stringify({
       return;
     }
 
-    var timelineByYear = Object.create(null);
+    var timelineByKey = Object.create(null);
     (DATA.timeline || []).forEach(function (item) {
-      timelineByYear[String(item.year)] = item;
+      timelineByKey[String(item.key)] = item;
     });
 
     var reducedMotion =
@@ -425,9 +471,11 @@ const clientPayload = JSON.stringify({
       var metaText =
         info.status === "visited"
           ? info.tripCount + " 次"
-          : info.wishlistYear
-            ? "计划 " + info.wishlistYear
-            : "想去";
+          : info.wishlistMonth
+            ? info.wishlistMonth + " 计划"
+            : info.wishlistYear
+              ? info.wishlistYear + " 计划"
+              : "计划";
       head.appendChild(
         createEl(
           "span",
@@ -474,13 +522,16 @@ const clientPayload = JSON.stringify({
           list.appendChild(row);
         });
       } else if (info.wishlistNote) {
-        list.appendChild(
-          createEl(
-            "div",
-            compact ? "fp-pop-places" : "fp-detail-val",
-            info.wishlistNote,
-          ),
-        );
+        if (compact) {
+          list.appendChild(createEl("div", "fp-pop-places", info.wishlistNote));
+        } else {
+          var planRow = createEl("div", "fp-detail-row");
+          planRow.appendChild(createEl("span", "fp-detail-key", "计划"));
+          planRow.appendChild(
+            createEl("span", "fp-detail-val", info.wishlistNote),
+          );
+          list.appendChild(planRow);
+        }
       }
       container.appendChild(list);
     }
@@ -490,9 +541,11 @@ const clientPayload = JSON.stringify({
       if (!yearItem) return;
 
       var head = createEl("div", "fp-detail-head");
-      head.appendChild(
-        createEl("span", "fp-detail-title", String(yearItem.year)),
-      );
+      var titleText =
+        yearItem.status === "wishlist"
+          ? yearItem.label + " 计划"
+          : String(yearItem.label);
+      head.appendChild(createEl("span", "fp-detail-title", titleText));
       head.appendChild(
         createEl("span", "fp-detail-meta", yearItem.countryNames),
       );
@@ -584,6 +637,7 @@ const clientPayload = JSON.stringify({
 
     function setMapView(view) {
       if (view !== "world" && view !== "apac") return;
+      if (mapView === view) return;
       mapView = view;
       svg.classList.toggle("is-apac", view === "apac");
       hidePopover();
@@ -592,6 +646,18 @@ const clientPayload = JSON.stringify({
         btn.classList.toggle("is-active", isCurrent);
         btn.setAttribute("aria-pressed", String(isCurrent));
       });
+    }
+
+    // Smart view sync: if zoomed into APAC and user targets any non-APAC country (e.g. CH/FR), smoothly zoom back to World
+    function ensureVisibleForCodes(codes) {
+      if (mapView !== "apac" || !codes || !codes.length) return;
+      var needsWorld = codes.some(function (c) {
+        var info = DATA.countries && DATA.countries[c];
+        return Boolean(info && info.inApac === false);
+      });
+      if (needsWorld) {
+        setMapView("world");
+      }
     }
 
     viewButtons.forEach(function (btn) {
@@ -608,14 +674,16 @@ const clientPayload = JSON.stringify({
       svg.classList.toggle("has-focus", hasFocus);
 
       var activeCodes = Object.create(null);
-      var activeYearStr = null;
+      var activeYearNumStr = null;
 
       if (active.type === "country") {
         activeCodes[active.code] = true;
       } else if (active.type === "year") {
-        activeYearStr = String(active.year);
-        var yItem = timelineByYear[activeYearStr];
+        var yItem = timelineByKey[String(active.key)];
         if (yItem) {
+          if (yItem.status === "visited") {
+            activeYearNumStr = String(yItem.year);
+          }
           (yItem.countryCodes || []).forEach(function (c) {
             activeCodes[c] = true;
           });
@@ -637,8 +705,8 @@ const clientPayload = JSON.stringify({
         var show = false;
         if (active.type === "country") {
           show = code === active.code;
-        } else if (active.type === "year" && activeYearStr) {
-          show = years.indexOf(activeYearStr) !== -1;
+        } else if (active.type === "year" && activeYearNumStr) {
+          show = years.indexOf(activeYearNumStr) !== -1;
         }
         node.classList.toggle("is-visible", show);
       });
@@ -655,16 +723,16 @@ const clientPayload = JSON.stringify({
       });
 
       tlCards.forEach(function (card) {
-        var y = card.getAttribute("data-year");
+        var k = card.getAttribute("data-year");
         var isSelected =
-          (locked.type === "all" && y === "all") ||
-          (locked.type === "year" && String(locked.year) === y);
+          (locked.type === "all" && k === "all") ||
+          (locked.type === "year" && String(locked.key) === k);
         var isUnlockedHover =
           locked.type === "all" &&
           hovered &&
           hovered.type === "year" &&
-          String(hovered.year) === y;
-        var isActiveBar = (isSelected && y !== "all") || isUnlockedHover;
+          String(hovered.key) === k;
+        var isActiveBar = (isSelected && k !== "all") || isUnlockedHover;
         card.classList.toggle("is-selected", isSelected);
         card.classList.toggle("is-active", Boolean(isActiveBar));
         card.setAttribute("aria-pressed", String(isSelected));
@@ -677,7 +745,7 @@ const clientPayload = JSON.stringify({
           false,
         );
       } else if (active.type === "year") {
-        renderYearDetail(detailBody, timelineByYear[String(active.year)]);
+        renderYearDetail(detailBody, timelineByKey[String(active.key)]);
       } else {
         renderDefaultDetail();
       }
@@ -703,6 +771,7 @@ const clientPayload = JSON.stringify({
         locked = { type: "all" };
       } else {
         locked = { type: "country", code: code };
+        ensureVisibleForCodes([code]);
       }
       hovered = null;
       applyState();
@@ -769,6 +838,9 @@ const clientPayload = JSON.stringify({
         if (!canHover || e.pointerType === "touch") return;
         if (locked.type !== "all") return;
         hidePopover();
+        if (code !== "all") {
+          ensureVisibleForCodes([code]);
+        }
         hovered = code === "all" ? null : { type: "country", code: code };
         applyState();
       });
@@ -805,16 +877,20 @@ const clientPayload = JSON.stringify({
     var dragMoved = false;
 
     tlCards.forEach(function (card) {
-      var yAttr = card.getAttribute("data-year");
-      if (!yAttr) return;
+      var kAttr = card.getAttribute("data-year");
+      if (!kAttr) return;
 
       card.addEventListener("pointerenter", function (e) {
         if (!canHover || e.pointerType === "touch") return;
         if (locked.type !== "all") return;
-        if (yAttr === "all") {
+        if (kAttr === "all") {
           hovered = null;
         } else {
-          hovered = { type: "year", year: Number(yAttr) };
+          var item = timelineByKey[kAttr];
+          if (item && item.countryCodes) {
+            ensureVisibleForCodes(item.countryCodes);
+          }
+          hovered = { type: "year", key: kAttr };
         }
         hidePopover();
         applyState();
@@ -830,14 +906,17 @@ const clientPayload = JSON.stringify({
       card.addEventListener("click", function () {
         if (dragMoved) return;
         hidePopover();
-        if (yAttr === "all") {
+        if (kAttr === "all") {
           locked = { type: "all" };
         } else {
-          var yr = Number(yAttr);
-          if (locked.type === "year" && locked.year === yr) {
+          if (locked.type === "year" && locked.key === kAttr) {
             locked = { type: "all" };
           } else {
-            locked = { type: "year", year: yr };
+            locked = { type: "year", key: kAttr };
+            var item = timelineByKey[kAttr];
+            if (item && item.countryCodes) {
+              ensureVisibleForCodes(item.countryCodes);
+            }
           }
         }
         hovered = null;
@@ -887,12 +966,12 @@ const clientPayload = JSON.stringify({
 
     if (prevBtn) {
       prevBtn.addEventListener("click", function () {
-        scrollTrackBy(-340);
+        scrollTrackBy(-300);
       });
     }
     if (nextBtn) {
       nextBtn.addEventListener("click", function () {
-        scrollTrackBy(340);
+        scrollTrackBy(300);
       });
     }
 

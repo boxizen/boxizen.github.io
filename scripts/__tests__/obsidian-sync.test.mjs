@@ -208,7 +208,17 @@ test("pages/travel.md 正常同步 trips/groups 结构并受敏感词门禁保�
     "        places:",
     '          - name: "皇后镇"',
     "            coords: [168.6626, -45.0312]",
-    "wishlist: []",
+    "wishlist:",
+    "  - year: 2027",
+    '    month: "2027.10"',
+    '    countryCode: "CH"',
+    '    country: "瑞士"',
+    '    note: "2027年10月计划行程"',
+    "  - year: 2027",
+    '    month: "2027.10"',
+    '    countryCode: "FR"',
+    '    country: "法国"',
+    '    note: "2027年10月计划行程"',
     "---",
     "世界地图足迹记录。",
   ].join("\n");
@@ -229,6 +239,9 @@ test("pages/travel.md 正常同步 trips/groups 结构并受敏感词门禁保�
   assert.match(syncedTravel, /countryCode:\s*SG/);
   assert.match(syncedTravel, /region:\s*南岛/);
   assert.match(syncedTravel, /168\.6626/);
+  assert.match(syncedTravel, /month:\s*"?2027\.10"?/);
+  assert.match(syncedTravel, /countryCode:\s*CH/);
+  assert.match(syncedTravel, /countryCode:\s*FR/);
 
   // Idempotent dry-run skips both pages
   const dry = run(true, { blockedTerms: terms });

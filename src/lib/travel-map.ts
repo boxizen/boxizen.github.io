@@ -34,6 +34,7 @@ export type RawWishlistItem =
   | string
   | {
       year?: number;
+      month?: string;
       countryCode: string;
       country: string;
       note?: string;
@@ -56,15 +57,20 @@ export interface CountryInfo {
   name: string;
   status: "visited" | "wishlist";
   colorVar: string;
+  inApac: boolean;
   tripCount: number;
   years: number[];
   yearDetails: CountryYearDetail[];
   wishlistNote?: string;
   wishlistYear?: number;
+  wishlistMonth?: string;
 }
 
 export interface TimelineYearItem {
+  key: string;
+  label: string;
   year: number;
+  status: "visited" | "wishlist";
   countryCodes: string[];
   countryNames: string;
   placesSummary: string;
@@ -119,8 +125,10 @@ export interface TravelMapData {
   stats: {
     countryCount: number;
     placeCount: number;
+    wishlistCount: number;
     yearMin: number | null;
     yearMax: number | null;
+    timelineEnd: string | null;
     hasWishlist: boolean;
   };
   paths: MapCountryPath[];
@@ -332,6 +340,7 @@ const COUNTRY_COLOR_VAR: Record<string, string> = {
 const COUNTRY_INDEX_ORDER = ["CN", "JP", "KR", "TH", "ID", "SG", "NZ"];
 
 const SMALL_COUNTRY_HIT_RADIUS: Record<string, number> = {
+  CH: 14,
   KR: 16,
   JP: 18,
   TH: 18,
@@ -446,6 +455,7 @@ export function buildTravelMapData(
         name: trip.country,
         status: "visited",
         colorVar: resolveCountryColorVar(code, "visited"),
+        inApac: true,
         tripCount: 0,
         years: [],
         yearDetails: [],
@@ -493,29 +503,52 @@ export function buildTravelMapData(
   }
 
   // Optional wishlist items (does not override visited status)
-  let wishlistCount = 0;
+  const wishlistEntries: Array<{
+    code: string;
+    country: string;
+    year: number;
+    key: string;
+    note: string;
+  }> = [];
   for (const rawItem of wishlist) {
     if (typeof rawItem === "string") continue;
     const code = rawItem.countryCode.toUpperCase();
-    wishlistCount += 1;
+    const monthStr = rawItem.month ? String(rawItem.month).trim() : undefined;
+    const yearNum =
+      rawItem.year ??
+      (monthStr ? Number.parseInt(monthStr.slice(0, 4), 10) : undefined);
+    const key = monthStr || (yearNum ? String(yearNum) : "计划");
+    const note = rawItem.note?.trim() || `${key} 计划行程`;
+
     if (!countries[code]) {
       countries[code] = {
         code,
         name: rawItem.country,
         status: "wishlist",
         colorVar: resolveCountryColorVar(code, "wishlist"),
+        inApac: false,
         tripCount: 0,
-        years: rawItem.year ? [rawItem.year] : [],
+        years: yearNum ? [yearNum] : [],
         yearDetails: [],
-        wishlistNote: rawItem.note,
-        wishlistYear: rawItem.year,
+        wishlistNote: note,
+        wishlistYear: yearNum,
+        wishlistMonth: monthStr,
       };
+    }
+    if (countries[code].status === "wishlist") {
+      wishlistEntries.push({
+        code,
+        country: rawItem.country,
+        year: yearNum ?? 9999,
+        key,
+        note,
+      });
     }
   }
 
-  // 2. Build ascending timeline years
+  // 2. Build ascending timeline nodes (visited years + planned wishlist slots)
   const yearsAsc = [...new Set(trips.map((t) => t.year))].sort((a, b) => a - b);
-  const timeline: TimelineYearItem[] = yearsAsc.map((year) => {
+  const visitedTimeline: TimelineYearItem[] = yearsAsc.map((year) => {
     const yearTrips = trips.filter((t) => t.year === year);
     const byCountry = new Map<
       string,
@@ -546,7 +579,10 @@ export function buildTravelMapData(
     const allPlaces = ordered.flatMap((b) => b.placeNames);
 
     return {
+      key: String(year),
+      label: String(year),
       year,
+      status: "visited",
       countryCodes: ordered.map((b) => b.code),
       countryNames: ordered.map((b) => b.country).join(" · "),
       placesSummary: allPlaces.join(" · "),
@@ -557,6 +593,39 @@ export function buildTravelMapData(
       })),
     };
   });
+
+  // Group wishlist entries by month/year key (e.g. "2027.10" -> 瑞士 · 法国)
+  const wishlistByKey = new Map<
+    string,
+    { year: number; entries: typeof wishlistEntries }
+  >();
+  for (const w of wishlistEntries) {
+    if (!wishlistByKey.has(w.key)) {
+      wishlistByKey.set(w.key, { year: w.year, entries: [] });
+    }
+    const bucket = wishlistByKey.get(w.key)!;
+    if (!bucket.entries.some((e) => e.code === w.code)) {
+      bucket.entries.push(w);
+    }
+  }
+  const plannedTimeline: TimelineYearItem[] = [...wishlistByKey.entries()]
+    .sort((a, b) => a[1].year - b[1].year || a[0].localeCompare(b[0]))
+    .map(([key, bucket]) => ({
+      key,
+      label: key,
+      year: bucket.year,
+      status: "wishlist",
+      countryCodes: bucket.entries.map((e) => e.code),
+      countryNames: bucket.entries.map((e) => e.country).join(" · "),
+      placesSummary: bucket.entries[0]?.note || `${key} 计划行程`,
+      details: bucket.entries.map((e) => ({
+        code: e.code,
+        country: e.country,
+        text: e.note,
+      })),
+    }));
+
+  const timeline: TimelineYearItem[] = [...visitedTimeline, ...plannedTimeline];
 
   // 3. Build Natural Earth 1 static SVG paths (excluding Antarctica 010)
   const topology = worldAtlas as unknown as Topology<{
@@ -605,17 +674,18 @@ export function buildTravelMapData(
       d,
     });
 
-    // Invisible enlarged circular hit target for small interactive countries (SG uses its own topmost .sg-marker)
+    // Determine whether this country sits inside the APAC zoom box (x >= 520) and create small-country hit target
     if (info && code && code !== "SG") {
-      const area = pathGenerator.area(feat);
-      const explicitR = SMALL_COUNTRY_HIT_RADIUS[code];
-      if (explicitR || area < 300) {
-        const centroid = pathGenerator.centroid(feat);
-        if (
-          centroid &&
-          Number.isFinite(centroid[0]) &&
-          Number.isFinite(centroid[1])
-        ) {
+      const centroid = pathGenerator.centroid(feat);
+      if (
+        centroid &&
+        Number.isFinite(centroid[0]) &&
+        Number.isFinite(centroid[1])
+      ) {
+        info.inApac = centroid[0] >= 520;
+        const area = pathGenerator.area(feat);
+        const explicitR = SMALL_COUNTRY_HIT_RADIUS[code];
+        if (explicitR || area < 300) {
           hitTargets.push({
             code,
             name: info.name,
@@ -708,14 +778,25 @@ export function buildTravelMapData(
   const visitedCount = Object.values(countries).filter(
     (c) => c.status === "visited",
   ).length;
+  const wishlistCount = Object.values(countries).filter(
+    (c) => c.status === "wishlist",
+  ).length;
+  const lastTimelineNode = timeline[timeline.length - 1];
+  const timelineEnd = lastTimelineNode
+    ? String(lastTimelineNode.year)
+    : yearsAsc[yearsAsc.length - 1]
+      ? String(yearsAsc[yearsAsc.length - 1])
+      : null;
 
   return {
     viewBox: { width: MAP_WIDTH, height: MAP_HEIGHT },
     stats: {
       countryCount: visitedCount,
       placeCount: uniquePlaceKeys.size,
+      wishlistCount,
       yearMin: yearsAsc[0] ?? null,
       yearMax: yearsAsc[yearsAsc.length - 1] ?? null,
+      timelineEnd,
       hasWishlist: wishlistCount > 0,
     },
     paths,

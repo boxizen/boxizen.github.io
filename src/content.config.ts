@@ -45,6 +45,7 @@ const travelWishlistItem = z.union([
   s,
   z.object({
     year: z.coerce.number().int().optional(),
+    month: z.union([s, z.number()]).transform(String).optional(),
     countryCode: s.min(2),
     country: s.min(1),
     note: s.optional(),
