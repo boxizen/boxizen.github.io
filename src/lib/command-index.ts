@@ -58,11 +58,11 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
 
   const commands: CommandItem[] = [
     {
-      label: "问问 AI：介绍一下 Edwiin",
+      label: "问问 AI：介绍一下 Boxi",
       hint: "ASK AI",
       kind: "ask",
-      value: "介绍一下 Edwiin 的背景与个人简介",
-      keywords: "about profile 简介 介绍 edwiin",
+      value: "介绍一下 Boxi 的背景与个人简介",
+      keywords: "about profile 简介 介绍 boxi",
     },
     {
       label: "问问 AI：Obsidian + AI 工作流是怎么搭的",
@@ -183,9 +183,9 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
   docs.push({
     id: "profile-about",
     section: "PROFILE",
-    title: "个人简介 · Edwiin",
+    title: "个人简介 · Boxi",
     excerpt: aboutProse,
-    keywords: `edwiin 个人简介 介绍 自述 背景 代码 小团队 obsidian ai 理财 旅途 生活 ${about?.data.tagline ?? ""}`,
+    keywords: `boxi 个人简介 介绍 自述 背景 代码 小团队 obsidian ai 理财 旅途 生活 ${about?.data.tagline ?? ""}`,
     href: "#v7-profile",
   });
 

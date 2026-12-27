@@ -61,14 +61,14 @@ export interface SystemRow {
 }
 
 export const SITE = {
-  brand: "Edwiin",
-  eyebrow: "Edwiin, build with AI.",
-  heroTitleLines: ["写代码，搭 AI，", "也认真生活"] as const,
+  brand: "Boxi",
+  eyebrow: "Boxi, build with AI.",
+  heroTitleLines: ["技术、想法", "和一些真实记录"] as const,
   heroSubtitle:
-    "这里是 Edwiin 的个人主页，安静沉淀工程实践、长期理财思考与 35mm 旅途见闻。",
-  defaultTitle: "Edwiin · Build with AI",
+    "这里是 Boxi 的个人主页，沉淀工程实践、长期思考和 35mm 旅途见闻。",
+  defaultTitle: "Boxi · Build with AI",
   defaultDescription:
-    "Edwiin 的个人主页：安静沉淀软件工程实践、Obsidian 与 AI 工作流、长期理财思考与 35mm 旅途见闻。",
+    "Boxi 的个人主页：沉淀工程实践、Obsidian 与 AI 工作流、长期思考和 35mm 旅途见闻。",
   heroSlides: [
     {
       src: "/images/studio/mono-portrait.webp",
@@ -109,7 +109,7 @@ export const SITE = {
       title: "个人长期资产复盘框架",
       summary: "低频再平衡、重视风险预算与持仓舒适度的复利纪律系统",
       meta: "FINANCE",
-      ask: "Edwiin 的个人长期资产配置与复盘原则",
+      ask: "Boxi 的个人长期资产配置与复盘原则",
     },
   ] satisfies StudioWork[],
   studioArchivePhotos: [

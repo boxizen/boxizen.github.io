@@ -1,11 +1,11 @@
 ---
 publish: true
-title: Edwiin
-tagline: 写代码，搭 AI 工作流，也留出时间认真生活。
+title: Boxi
+tagline: 技术、想法和一些真实记录。
 status: LV.9 Engineer · 在线探索中
-breadcrumb: edwiin / home
+breadcrumb: boxi / home
 calloutIcon: 🧭
-signoff: 若恰好同频，欢迎写信聊聊。
+signoff: 欢迎来信交流
 sideQuestTitle: 展开支线记录 · 当前正在折腾的事
 sideQuestBody: Obsidian 知识库到 GitHub Pages 的自动化写作流、省心低频的长期理财纪律，以及记录每一次不赶行程的城市漫步。
 quests:
@@ -34,7 +34,7 @@ socials:
     handle: boxizen
     url: ""
     placeholder: false
-updated: 2026-12-25
+updated: 2026-12-27
 ---
 
-我是 Edwiin，平日写代码，也和小团队一起把复杂的事做成。工作之外，爱折腾 Obsidian 和 AI 工作流，琢磨省心的长期理财，偶尔在旅途里喘口气。这个主页的想法拖了好几年，如今终于动手，留个安静角落，慢慢记下生活和思考。
+我是 Boxi，平日写代码，也和小团队一起把复杂的事做成。工作之外，爱折腾 Obsidian 和 AI 工作流，琢磨省心的长期理财，偶尔在旅途里喘口气。这个主页的想法拖了好几年，如今终于动手，留个安静角落，慢慢记下生活和思考。

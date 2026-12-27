@@ -13,7 +13,7 @@ export interface Props {
   signoff?: string;
 }
 
-const { socials, signoff = "若恰好同频，欢迎写信聊聊。" } = Astro.props;
+const { socials, signoff = "欢迎来信交流" } = Astro.props;
 const siteHost = Astro.site?.host ?? "boxizen.github.io";
 
 type FooterEntryKind = "github" | "email" | "wechat" | "link" | "copy" | "muted";

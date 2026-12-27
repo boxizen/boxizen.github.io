@@ -1,4 +1,4 @@
-# Edwiin 的个人主页
+# Boxi 的个人主页
 
 Astro 5 静态站点（极简黑白工作室美学 · 温润米白 / 哑光碳黑双态），使用 Node 22+ 与 pnpm 8.15.9。首次运行 `pnpm install --frozen-lockfile`。
 

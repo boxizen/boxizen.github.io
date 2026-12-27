@@ -27,7 +27,7 @@ const {
 
 const about = await getEntry("pages", "about");
 const socials = about?.data.socials ?? [];
-const signoff = about?.data.signoff ?? "若恰好同频，欢迎写信聊聊。";
+const signoff = about?.data.signoff ?? "欢迎来信交流";
 const commandIndex = await buildCommandIndex();
 ---
 
@@ -43,7 +43,7 @@ const commandIndex = await buildCommandIndex();
     <script is:inline>
       (function () {
         try {
-          if (localStorage.getItem("edwiin.theme") === "dark") {
+          if (localStorage.getItem("boxi.theme") === "dark") {
             document.documentElement.classList.add("is-dark");
           }
         } catch (e) {}
@@ -88,7 +88,7 @@ const commandIndex = await buildCommandIndex();
           html.classList.toggle("is-dark", isDark);
           syncThemeButtons();
           try {
-            localStorage.setItem("edwiin.theme", isDark ? "dark" : "light");
+            localStorage.setItem("boxi.theme", isDark ? "dark" : "light");
           } catch (e) {}
         }
 
@@ -720,7 +720,7 @@ const commandIndex = await buildCommandIndex();
           if (raw) {
             filtered = [
               {
-                label: "直接问 Edwiin AI：「" + raw + "」",
+                label: "直接问 Boxi AI：「" + raw + "」",
                 hint: "ENTER",
                 kind: "ask",
                 value: raw,
