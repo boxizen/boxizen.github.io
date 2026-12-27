@@ -6,16 +6,20 @@ export interface Props {
 }
 
 const { data } = Astro.props;
-const { viewBox, stats, paths, sgMarker, cities, countries, timeline } = data;
+const {
+  viewBox,
+  stats,
+  paths,
+  hitTargets,
+  countryIndex,
+  sgMarker,
+  cities,
+  countries,
+  timeline,
+} = data;
 
 const defaultPaths = paths.filter((p) => p.status === "default");
 const interactivePaths = paths.filter((p) => p.status !== "default");
-
-const clientPayload = JSON.stringify({
-  stats,
-  countries,
-  timeline,
-}).replace(/</g, "\\u003c");
 
 const yearSpan =
   stats.yearMin && stats.yearMax
@@ -23,77 +27,134 @@ const yearSpan =
       ? String(stats.yearMin)
       : `${stats.yearMin} — ${stats.yearMax}`
     : "";
+
+const defaultSummaryMain = `全部 · ${stats.countryCount} 个国家 · ${stats.placeCount} 处地点${yearSpan ? `（${yearSpan}）` : ""}`;
+const defaultSummaryHint = "点击地图、国家索引或时间轴锁定查看具体城市";
+
+const clientPayload = JSON.stringify({
+  stats,
+  yearSpan,
+  defaultSummaryMain,
+  defaultSummaryHint,
+  countries,
+  timeline,
+}).replace(/</g, "\\u003c");
 ---
 
 <div class="fp-wrap" id="fp-root">
-  <!-- Minimalist Stats & Legend Eyebrow -->
+  <!-- Minimalist Stats, Legend & World/APAC View Switch Eyebrow -->
   <div class="fp-eyebrow">
     <p class="fp-stats">
       <span class="fp-stat-num">{stats.countryCount}</span> 个国家
       <span class="fp-stat-sep" aria-hidden="true">·</span>
       <span class="fp-stat-num">{stats.placeCount}</span> 处地点
     </p>
-    <div class="fp-legend" aria-label="地图图例">
-      <span class="fp-legend-item">
-        <span class="fp-legend-dot is-visited" aria-hidden="true"></span>去过
-      </span>
-      {
-        stats.hasWishlist && (
-          <span class="fp-legend-item">
-            <span class="fp-legend-dot is-wishlist" aria-hidden="true" />
-            想去
-          </span>
-        )
-      }
+    <div class="fp-eyebrow-right">
+      <div class="fp-legend" aria-label="地图图例">
+        <span class="fp-legend-item">
+          <span class="fp-legend-dot is-visited" aria-hidden="true"></span>去过
+        </span>
+        {
+          stats.hasWishlist && (
+            <span class="fp-legend-item">
+              <span class="fp-legend-dot is-wishlist" aria-hidden="true" />
+              想去
+            </span>
+          )
+        }
+      </div>
+      <div class="fp-view-switch" role="group" aria-label="地图视角切换">
+        <button
+          type="button"
+          class="fp-view-btn is-active"
+          id="fp-view-world"
+          data-view="world"
+          aria-pressed="true"
+        >
+          全球
+        </button>
+        <span class="fp-view-sep" aria-hidden="true">/</span>
+        <button
+          type="button"
+          class="fp-view-btn"
+          id="fp-view-apac"
+          data-view="apac"
+          aria-pressed="false"
+        >
+          亚太
+        </button>
+      </div>
     </div>
   </div>
 
   <!-- Build-Time Static Natural Earth Vector World Map -->
   <div class="fp-map-stage" id="fp-map-stage">
-    <svg
-      class="fp-map-svg"
-      id="fp-map-svg"
-      viewBox={`0 0 ${viewBox.width} ${viewBox.height}`}
-      role="img"
-      aria-label={`世界足迹地图：已点亮 ${stats.countryCount} 个国家、${stats.placeCount} 处地点`}
-    >
-      <g class="map-land-layer" aria-hidden="true">
-        {
-          defaultPaths.map((p) => (
-            <path class="map-country" d={p.d} data-iso={p.id} />
-          ))
-        }
-      </g>
+    <div class="fp-map-clip">
+      <svg
+        class="fp-map-svg"
+        id="fp-map-svg"
+        viewBox={`0 0 ${viewBox.width} ${viewBox.height}`}
+        role="img"
+        aria-label={`世界足迹地图：已点亮 ${stats.countryCount} 个国家、${stats.placeCount} 处地点`}
+      >
+        <g class="map-land-layer" aria-hidden="true">
+          {
+            defaultPaths.map((p) => (
+              <path class="map-country" d={p.d} data-iso={p.id} />
+            ))
+          }
+        </g>
 
-      <g class="map-active-layer">
-        {
-          interactivePaths.map((p) => {
-            const info = p.code ? countries[p.code] : undefined;
-            const aria = info
-              ? info.status === "visited"
-                ? `${info.name}，去过 ${info.tripCount} 次，按回车查看足迹地点`
-                : `${info.name}，计划前往`
-              : p.name;
-            return (
-              <path
-                class={`map-country is-${p.status}`}
-                d={p.d}
-                data-iso={p.id}
-                data-country={p.code ?? undefined}
-                tabindex="0"
-                role="button"
-                aria-label={aria}
-                aria-pressed="false"
+        <g class="map-active-layer">
+          {
+            interactivePaths.map((p) => {
+              const info = p.code ? countries[p.code] : undefined;
+              const aria = info
+                ? info.status === "visited"
+                  ? `${info.name}，去过 ${info.tripCount} 次，按回车查看足迹地点`
+                  : `${info.name}，计划前往`
+                : p.name;
+              return (
+                <path
+                  class={`map-country is-${p.status}`}
+                  d={p.d}
+                  data-iso={p.id}
+                  data-country={p.code ?? undefined}
+                  style={
+                    p.colorVar ? `--country-fill: ${p.colorVar}` : undefined
+                  }
+                  tabindex="0"
+                  role="button"
+                  aria-label={aria}
+                  aria-pressed="false"
+                />
+              );
+            })
+          }
+        </g>
+
+        <!-- Invisible Enlarged Centroid Hit Targets for Small Countries (Smaller Area on Top) -->
+        <g class="map-hit-layer" aria-hidden="true">
+          {
+            hitTargets.map((h) => (
+              <circle
+                class="map-hit"
+                cx={h.x}
+                cy={h.y}
+                r={h.r}
+                data-hit-country={h.code}
               />
-            );
-          })
-        }
+            ))
+          }
+        </g>
 
+        <!-- Topmost Singapore Warm-Amber Marker & Expanded Hit Target -->
         {
           sgMarker && countries.SG && (
             <g
               class={`sg-marker is-${sgMarker.status}`}
               data-country="SG"
+              style={`--country-fill: ${sgMarker.colorVar}`}
               tabindex="0"
               role="button"
               aria-label={`新加坡，${
@@ -107,41 +168,41 @@ const yearSpan =
                 class="sg-hit"
                 cx={sgMarker.x}
                 cy={sgMarker.y}
-                r="14"
+                r="18"
               />
               <circle
                 class="sg-ring"
                 cx={sgMarker.x}
                 cy={sgMarker.y}
-                r="5.5"
+                r="6.5"
               />
               <circle
                 class="sg-dot"
                 cx={sgMarker.x}
                 cy={sgMarker.y}
-                r="3.2"
+                r="4"
               />
             </g>
           )
         }
-      </g>
 
-      <g class="map-cities" aria-hidden="true">
-        {
-          cities.map((c) => (
-            <g
-              class="city-anchor"
-              transform={`translate(${c.x} ${c.y})`}
-              data-country={c.countryCode}
-              data-years={c.years.join(",")}
-              data-city={c.name}
-            >
-              <circle class="city-pin" cx="0" cy="0" r="3" />
-            </g>
-          ))
-        }
-      </g>
-    </svg>
+        <g class="map-cities" aria-hidden="true">
+          {
+            cities.map((c) => (
+              <g
+                class="city-anchor"
+                transform={`translate(${c.x} ${c.y})`}
+                data-country={c.countryCode}
+                data-years={c.years.join(",")}
+                data-city={c.name}
+              >
+                <circle class="city-pin" cx="0" cy="0" r="3" />
+              </g>
+            ))
+          }
+        </g>
+      </svg>
+    </div>
 
     <!-- Desktop Hover Popover (hidden on touch/coarse pointer via CSS) -->
     <div
@@ -153,25 +214,47 @@ const yearSpan =
     </div>
   </div>
 
-  <!-- Fixed Quiet Detail Bar (Desktop Lock + Mobile Unified Readout) -->
-  <div class="fp-detail-bar" id="fp-detail-bar" aria-live="polite">
-    <div class="fp-detail-body" id="fp-detail-body">
-      <span class="fp-detail-placeholder"
-        >悬停或点选地图国家、下方时间轴查看具体地点</span
-      >
-    </div>
+  <!-- Minimalist Country Quick-Index Bar Immediately Below Map -->
+  <div
+    class="fp-country-index"
+    id="fp-country-index"
+    role="group"
+    aria-label="已点亮国家快捷索引"
+  >
     <button
       type="button"
-      class="fp-reset-btn"
-      id="fp-reset-btn"
-      hidden
+      class="fp-cidx-btn is-all is-selected"
+      data-country="all"
+      aria-pressed="true"
     >
-      显示全部
+      全部
     </button>
+    {
+      countryIndex.map((c) => (
+        <>
+          <span class="fp-cidx-sep" aria-hidden="true">
+            ·
+          </span>
+          <button
+            type="button"
+            class="fp-cidx-btn"
+            data-country={c.code}
+            aria-pressed="false"
+          >
+            <span
+              class="fp-cidx-dot"
+              style={`--country-fill: ${c.colorVar}`}
+              aria-hidden="true"
+            />
+            <span>{c.name}</span>
+          </button>
+        </>
+      ))
+    }
   </div>
 
-  <!-- Horizontal Scrollable Timeline -->
-  <div class="fp-timeline-wrap">
+  <!-- Horizontal Scrollable Timeline (Physically Above Detail Readout: 0px Vertical Shift Guaranteed) -->
+  <div class="fp-timeline-wrap" id="fp-timeline-wrap">
     <div class="fp-tl-head">
       <span class="fp-tl-kicker">
         TIMELINE{yearSpan ? ` · ${yearSpan}` : ""}
@@ -236,6 +319,24 @@ const yearSpan =
       </div>
     </div>
   </div>
+
+  <!-- Borderless Minimalist Detail Readout Below Timeline (Zero Upward Push, Stable min-height) -->
+  <div class="fp-detail" id="fp-detail" aria-live="polite">
+    <div class="fp-detail-body" id="fp-detail-body">
+      <div class="fp-detail-summary">
+        <span class="fp-detail-summary-main">{defaultSummaryMain}</span>
+        <span class="fp-detail-summary-hint">{defaultSummaryHint}</span>
+      </div>
+    </div>
+    <button
+      type="button"
+      class="fp-reset-btn"
+      id="fp-reset-btn"
+      hidden
+    >
+      显示全部
+    </button>
+  </div>
 </div>
 
 <script
@@ -257,6 +358,10 @@ const yearSpan =
     var prevBtn = document.getElementById("fp-tl-prev");
     var nextBtn = document.getElementById("fp-tl-next");
     var arrowsWrap = document.getElementById("fp-tl-arrows");
+    var countryIndexEl = document.getElementById("fp-country-index");
+    var viewButtons = Array.prototype.slice.call(
+      document.querySelectorAll("#fp-root .fp-view-btn"),
+    );
 
     if (!dataEl || !svg || !stage || !detailBody || !track) return;
 
@@ -283,15 +388,24 @@ const yearSpan =
         ".map-country[data-country], .sg-marker[data-country]",
       ),
     );
+    var hitNodes = Array.prototype.slice.call(
+      svg.querySelectorAll(".map-hit[data-hit-country]"),
+    );
     var cityNodes = Array.prototype.slice.call(
       svg.querySelectorAll(".city-anchor"),
     );
     var tlCards = Array.prototype.slice.call(
       track.querySelectorAll(".fp-tl-card"),
     );
+    var indexButtons = countryIndexEl
+      ? Array.prototype.slice.call(
+          countryIndexEl.querySelectorAll(".fp-cidx-btn"),
+        )
+      : [];
 
     var locked = { type: "all" };
     var hovered = null;
+    var mapView = "world";
 
     function createEl(tag, className, text) {
       var el = document.createElement(tag);
@@ -396,13 +510,22 @@ const yearSpan =
 
     function renderDefaultDetail() {
       detailBody.textContent = "";
-      detailBody.appendChild(
+      var wrap = createEl("div", "fp-detail-summary");
+      wrap.appendChild(
         createEl(
           "span",
-          "fp-detail-placeholder",
-          "悬停或点选地图国家、下方时间轴查看具体地点",
+          "fp-detail-summary-main",
+          DATA.defaultSummaryMain || "全部足迹",
         ),
       );
+      wrap.appendChild(
+        createEl(
+          "span",
+          "fp-detail-summary-hint",
+          DATA.defaultSummaryHint || "点击地图、国家索引或时间轴锁定查看具体城市",
+        ),
+      );
+      detailBody.appendChild(wrap);
     }
 
     function positionPopover(clientX, clientY, targetEl) {
@@ -459,8 +582,28 @@ const yearSpan =
       popover.setAttribute("aria-hidden", "true");
     }
 
+    function setMapView(view) {
+      if (view !== "world" && view !== "apac") return;
+      mapView = view;
+      svg.classList.toggle("is-apac", view === "apac");
+      hidePopover();
+      viewButtons.forEach(function (btn) {
+        var isCurrent = btn.getAttribute("data-view") === view;
+        btn.classList.toggle("is-active", isCurrent);
+        btn.setAttribute("aria-pressed", String(isCurrent));
+      });
+    }
+
+    viewButtons.forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var v = btn.getAttribute("data-view");
+        if (v) setMapView(v);
+      });
+    });
+
     function applyState() {
-      var active = hovered || locked;
+      // Convergent state: once locked via click, hover never overrides map focus or detail panel
+      var active = locked.type !== "all" ? locked : hovered || locked;
       var hasFocus = active.type !== "all";
       svg.classList.toggle("has-focus", hasFocus);
 
@@ -500,14 +643,28 @@ const yearSpan =
         node.classList.toggle("is-visible", show);
       });
 
+      indexButtons.forEach(function (btn) {
+        var c = btn.getAttribute("data-country");
+        var isSelected =
+          (locked.type === "all" && c === "all") ||
+          (locked.type === "country" && locked.code === c);
+        var isMatch = Boolean(c && c !== "all" && activeCodes[c]);
+        btn.classList.toggle("is-selected", isSelected);
+        btn.classList.toggle("is-match", !isSelected && isMatch);
+        btn.setAttribute("aria-pressed", String(isSelected));
+      });
+
       tlCards.forEach(function (card) {
         var y = card.getAttribute("data-year");
         var isSelected =
           (locked.type === "all" && y === "all") ||
           (locked.type === "year" && String(locked.year) === y);
-        var isHoveredCard =
-          hovered && hovered.type === "year" && String(hovered.year) === y;
-        var isActiveBar = isSelected && y !== "all" || isHoveredCard;
+        var isUnlockedHover =
+          locked.type === "all" &&
+          hovered &&
+          hovered.type === "year" &&
+          String(hovered.year) === y;
+        var isActiveBar = (isSelected && y !== "all") || isUnlockedHover;
         card.classList.toggle("is-selected", isSelected);
         card.classList.toggle("is-active", Boolean(isActiveBar));
         card.setAttribute("aria-pressed", String(isSelected));
@@ -537,16 +694,28 @@ const yearSpan =
       applyState();
     }
 
-    // Bind country <path> and Singapore <g class="sg-marker"> events
-    countryNodes.forEach(function (node) {
-      var code = node.getAttribute("data-country");
-      if (!code) return;
+    function toggleCountryLock(code) {
+      if (!code || code === "all") {
+        resetAll();
+        return;
+      }
+      if (locked.type === "country" && locked.code === code) {
+        locked = { type: "all" };
+      } else {
+        locked = { type: "country", code: code };
+      }
+      hovered = null;
+      applyState();
+    }
 
+    function bindCountrySurface(node, code) {
       node.addEventListener("pointerenter", function (e) {
         if (!canHover || e.pointerType === "touch") return;
-        hovered = { type: "country", code: code };
-        applyState();
         showPopover(code, e.clientX, e.clientY, node);
+        if (locked.type === "all") {
+          hovered = { type: "country", code: code };
+          applyState();
+        }
       });
 
       node.addEventListener("pointermove", function (e) {
@@ -557,32 +726,63 @@ const yearSpan =
       });
 
       node.addEventListener("pointerleave", function () {
+        hidePopover();
         if (hovered && hovered.type === "country" && hovered.code === code) {
           hovered = null;
-          hidePopover();
-          applyState();
+          if (locked.type === "all") applyState();
         }
       });
-
-      function toggleCountryLock() {
-        if (locked.type === "country" && locked.code === code) {
-          locked = { type: "all" };
-        } else {
-          locked = { type: "country", code: code };
-        }
-        applyState();
-      }
 
       node.addEventListener("click", function (e) {
         e.stopPropagation();
-        toggleCountryLock();
+        toggleCountryLock(code);
       });
+    }
+
+    // Bind country <path> and Singapore <g class="sg-marker"> events
+    countryNodes.forEach(function (node) {
+      var code = node.getAttribute("data-country");
+      if (!code) return;
+      bindCountrySurface(node, code);
 
       node.addEventListener("keydown", function (e) {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          toggleCountryLock();
+          toggleCountryLock(code);
         }
+      });
+    });
+
+    // Bind invisible enlarged centroid hit targets for small countries
+    hitNodes.forEach(function (node) {
+      var code = node.getAttribute("data-hit-country");
+      if (!code) return;
+      bindCountrySurface(node, code);
+    });
+
+    // Bind minimalist country quick-index buttons
+    indexButtons.forEach(function (btn) {
+      var code = btn.getAttribute("data-country");
+      if (!code) return;
+
+      btn.addEventListener("pointerenter", function (e) {
+        if (!canHover || e.pointerType === "touch") return;
+        if (locked.type !== "all") return;
+        hidePopover();
+        hovered = code === "all" ? null : { type: "country", code: code };
+        applyState();
+      });
+
+      btn.addEventListener("pointerleave", function () {
+        if (hovered && hovered.type === "country") {
+          hovered = null;
+          if (locked.type === "all") applyState();
+        }
+      });
+
+      btn.addEventListener("click", function () {
+        hidePopover();
+        toggleCountryLock(code);
       });
     });
 
@@ -591,7 +791,7 @@ const yearSpan =
       if (
         locked.type !== "all" &&
         e.target &&
-        !e.target.closest("[data-country]")
+        !e.target.closest("[data-country], [data-hit-country]")
       ) {
         resetAll();
       }
@@ -610,6 +810,7 @@ const yearSpan =
 
       card.addEventListener("pointerenter", function (e) {
         if (!canHover || e.pointerType === "touch") return;
+        if (locked.type !== "all") return;
         if (yAttr === "all") {
           hovered = null;
         } else {
@@ -622,7 +823,7 @@ const yearSpan =
       card.addEventListener("pointerleave", function () {
         if (hovered && hovered.type === "year") {
           hovered = null;
-          applyState();
+          if (locked.type === "all") applyState();
         }
       });
 
@@ -658,7 +859,7 @@ const yearSpan =
       }
     });
 
-    // Horizontal Timeline Scroll Controls, Fades, Drag & Shift+Wheel
+    // Horizontal Timeline Scroll Controls, 24px Edge Fades, Drag & Shift+Wheel
     function updateScrollUI() {
       var maxScroll = track.scrollWidth - track.clientWidth;
       var hasOverflow = maxScroll > 4;
@@ -673,7 +874,8 @@ const yearSpan =
         );
       }
       if (prevBtn) prevBtn.disabled = track.scrollLeft <= 2;
-      if (nextBtn) nextBtn.disabled = !hasOverflow || track.scrollLeft >= maxScroll - 2;
+      if (nextBtn)
+        nextBtn.disabled = !hasOverflow || track.scrollLeft >= maxScroll - 2;
     }
 
     function scrollTrackBy(delta) {
@@ -748,5 +950,11 @@ const yearSpan =
     // Initialize state & scroll fade masks
     applyState();
     updateScrollUI();
+    if (window.requestAnimationFrame) {
+      window.requestAnimationFrame(updateScrollUI);
+    }
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(updateScrollUI);
+    }
   })();
 </script>

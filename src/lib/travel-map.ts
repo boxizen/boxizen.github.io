@@ -55,6 +55,7 @@ export interface CountryInfo {
   code: string;
   name: string;
   status: "visited" | "wishlist";
+  colorVar: string;
   tripCount: number;
   years: number[];
   yearDetails: CountryYearDetail[];
@@ -79,7 +80,24 @@ export interface MapCountryPath {
   code: string | null;
   name: string;
   status: "visited" | "wishlist" | "default";
+  colorVar: string | null;
   d: string;
+}
+
+export interface MapHitTarget {
+  code: string;
+  name: string;
+  x: number;
+  y: number;
+  r: number;
+  area: number;
+}
+
+export interface CountryIndexItem {
+  code: string;
+  name: string;
+  status: "visited" | "wishlist";
+  colorVar: string;
 }
 
 export interface ProjectedPoint {
@@ -106,7 +124,9 @@ export interface TravelMapData {
     hasWishlist: boolean;
   };
   paths: MapCountryPath[];
-  sgMarker: (ProjectedPoint & { status: "visited" | "wishlist" }) | null;
+  hitTargets: MapHitTarget[];
+  countryIndex: CountryIndexItem[];
+  sgMarker: (ProjectedPoint & { status: "visited" | "wishlist"; colorVar: string }) | null;
   cities: CityMarker[];
   countries: Record<string, CountryInfo>;
   timeline: TimelineYearItem[];
@@ -299,6 +319,38 @@ const SG_COORDS: [number, number] = [103.8198, 1.3521];
 const MAP_WIDTH = 820;
 const MAP_HEIGHT = 400;
 
+const COUNTRY_COLOR_VAR: Record<string, string> = {
+  CN: "var(--map-c-cn)",
+  JP: "var(--map-c-jp)",
+  KR: "var(--map-c-kr)",
+  TH: "var(--map-c-th)",
+  ID: "var(--map-c-id)",
+  SG: "var(--map-c-sg)",
+  NZ: "var(--map-c-nz)",
+};
+
+const COUNTRY_INDEX_ORDER = ["CN", "JP", "KR", "TH", "ID", "SG", "NZ"];
+
+const SMALL_COUNTRY_HIT_RADIUS: Record<string, number> = {
+  KR: 16,
+  JP: 18,
+  TH: 18,
+  NZ: 20,
+};
+
+const FALLBACK_TONE_COUNT = 8;
+
+function resolveCountryColorVar(
+  code: string,
+  status: "visited" | "wishlist",
+): string {
+  if (status === "wishlist") return "var(--map-wishlist)";
+  if (COUNTRY_COLOR_VAR[code]) return COUNTRY_COLOR_VAR[code];
+  const hash =
+    (code.charCodeAt(0) * 31 + (code.charCodeAt(1) || 0)) % FALLBACK_TONE_COUNT;
+  return `var(--map-tone-${hash})`;
+}
+
 function normalizePlace(place: RawPlace, region?: string): NormalizedPlace {
   if (typeof place === "string") {
     return { name: place.trim(), region };
@@ -393,6 +445,7 @@ export function buildTravelMapData(
         code,
         name: trip.country,
         status: "visited",
+        colorVar: resolveCountryColorVar(code, "visited"),
         tripCount: 0,
         years: [],
         yearDetails: [],
@@ -450,6 +503,7 @@ export function buildTravelMapData(
         code,
         name: rawItem.country,
         status: "wishlist",
+        colorVar: resolveCountryColorVar(code, "wishlist"),
         tripCount: 0,
         years: rawItem.year ? [rawItem.year] : [],
         yearDetails: [],
@@ -535,6 +589,7 @@ export function buildTravelMapData(
   const pathGenerator = geoPath(projection).digits(1);
 
   const paths: MapCountryPath[] = [];
+  const hitTargets: MapHitTarget[] = [];
   for (const feat of filteredFeatures) {
     const numId = String(feat.id ?? "").padStart(3, "0");
     const code = NUMERIC_TO_ISO2[numId] ?? null;
@@ -546,9 +601,60 @@ export function buildTravelMapData(
       code,
       name: info?.name ?? feat.properties?.name ?? numId,
       status: info?.status ?? "default",
+      colorVar: info ? info.colorVar : null,
       d,
     });
+
+    // Invisible enlarged circular hit target for small interactive countries (SG uses its own topmost .sg-marker)
+    if (info && code && code !== "SG") {
+      const area = pathGenerator.area(feat);
+      const explicitR = SMALL_COUNTRY_HIT_RADIUS[code];
+      if (explicitR || area < 300) {
+        const centroid = pathGenerator.centroid(feat);
+        if (
+          centroid &&
+          Number.isFinite(centroid[0]) &&
+          Number.isFinite(centroid[1])
+        ) {
+          hitTargets.push({
+            code,
+            name: info.name,
+            x: round1(centroid[0]),
+            y: round1(centroid[1]),
+            r: explicitR ?? (area < 80 ? 16 : 18),
+            area: round1(area),
+          });
+        }
+      }
+    }
   }
+  // Larger area first so smaller countries sit higher in SVG paint/hit order
+  hitTargets.sort((a, b) => b.area - a.area);
+
+  // Build minimalist country quick-index order (preferred APAC order, then any future additions)
+  const visitedList = Object.values(countries).filter(
+    (c) => c.status === "visited",
+  );
+  const wishlistList = Object.values(countries).filter(
+    (c) => c.status === "wishlist",
+  );
+  const sortByPreferred = (a: CountryInfo, b: CountryInfo) => {
+    const ia = COUNTRY_INDEX_ORDER.indexOf(a.code);
+    const ib = COUNTRY_INDEX_ORDER.indexOf(b.code);
+    if (ia !== -1 && ib !== -1) return ia - ib;
+    if (ia !== -1) return -1;
+    if (ib !== -1) return 1;
+    return 0;
+  };
+  const countryIndex: CountryIndexItem[] = [
+    ...visitedList.sort(sortByPreferred),
+    ...wishlistList.sort(sortByPreferred),
+  ].map((c) => ({
+    code: c.code,
+    name: c.name,
+    status: c.status,
+    colorVar: c.colorVar,
+  }));
 
   // 4. Project Singapore small-country marker
   let sgMarker: TravelMapData["sgMarker"] = null;
@@ -559,6 +665,7 @@ export function buildTravelMapData(
         x: round1(pt[0]),
         y: round1(pt[1]),
         status: countries.SG.status,
+        colorVar: countries.SG.colorVar,
       };
     }
   }
@@ -612,6 +719,8 @@ export function buildTravelMapData(
       hasWishlist: wishlistCount > 0,
     },
     paths,
+    hitTargets,
+    countryIndex,
     sgMarker,
     cities,
     countries,
