@@ -1,0 +1,41 @@
+---
+import type { ArchivePhoto } from "../config/site";
+
+export interface Props {
+  photos: ArchivePhoto[];
+}
+
+const { photos } = Astro.props;
+const photosJson = JSON.stringify(photos).replace(/</g, "\\u003c");
+---
+
+<div
+  class="lb-backdrop"
+  id="lb-backdrop"
+  role="dialog"
+  aria-modal="true"
+  aria-label="35mm 胶片暗房灯箱"
+  aria-hidden="true"
+>
+  <div class="lb-inner">
+    <img class="lb-img" id="lb-img" src="" alt="" />
+    <div class="lb-bar">
+      <div>
+        <p class="lb-title" id="lb-title"></p>
+        <p class="lb-desc" id="lb-desc"></p>
+      </div>
+      <div class="lb-ctrls">
+        <a class="lb-btn" id="lb-link" href="" hidden>READ ↗</a>
+        <button type="button" class="lb-btn" id="lb-prev">&lt; PREV</button>
+        <button type="button" class="lb-btn" id="lb-next">NEXT &gt;</button>
+        <button type="button" class="lb-btn" id="lb-close">CLOSE / ESC</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script
+  type="application/json"
+  id="studio-lightbox-data"
+  set:html={photosJson}
+/>

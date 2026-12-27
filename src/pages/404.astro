@@ -1,9 +1,17 @@
 ---
-import Layout from "../Layout.astro";
+import StudioLayout from "../layouts/StudioLayout.astro";
 ---
 
-<Layout title="404 · 迷路了"
-  ><h1>404 · 走出了地图</h1><p>🧭 这条支线还没有路标。</p><a href="/"
-    >← 返回首页</a
-  ></Layout
->
+<StudioLayout title="404 · Edwiin" description="未找到该页面">
+  <section class="not-found reveal is-visible">
+    <p class="not-found-code">404 / NOT FOUND</p>
+    <h1>这一页尚未归档<span class="hero-period">。</span></h1>
+    <p>你访问的链接可能已经移动，或仍在 Obsidian 写作库里沉淀。</p>
+    <div class="hero-actions">
+      <a class="btn-solid" href="/">← 返回首页</a>
+      <button type="button" class="btn-cmd-trigger" data-open-cmd>
+        <kbd>⌘K</kbd><span>搜索或问问 AI</span>
+      </button>
+    </div>
+  </section>
+</StudioLayout>

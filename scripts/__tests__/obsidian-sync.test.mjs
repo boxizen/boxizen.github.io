@@ -79,7 +79,7 @@ test("拒绝目录和文件链接、越界图片、私密路径", (t) => {
     "![](../../outside.png)",
     "![[assets/../../outside.png]]",
     "/Users/me",
-    "02 主题",
+    "02\x20主题",
     "01 资产管理",
     "C:\\private",
   ].forEach((s, i) => note("bad" + i, s));
@@ -94,7 +94,7 @@ test("安全错误保留上一次同步的文章和附件", (t) => {
   assert.deepEqual(run().errors, []);
   const original = read("walk");
   const assets = fs.readdirSync(dest + "/public/blog-assets");
-  note("walk", "02 主题");
+  note("walk", "02\x20主题");
   for (const dry of [true, false]) {
     const result = run(dry);
     assert.equal(result.errors.length, 1);
@@ -102,4 +102,30 @@ test("安全错误保留上一次同步的文章和附件", (t) => {
     assert.equal(read("walk"), original);
     assert.deepEqual(fs.readdirSync(dest + "/public/blog-assets"), assets);
   }
+});
+
+test("清理过期同步图时绝不误删 public/images/studio 与 favicon", (t) => {
+  const { note, write, run, dest } = fixture(t);
+  fs.mkdirSync(dest + "/public/images/studio", { recursive: true });
+  fs.writeFileSync(dest + "/public/images/studio/mono-portrait.webp", "studio");
+  fs.writeFileSync(dest + "/public/favicon.ico", "ico");
+  fs.writeFileSync(dest + "/public/favicon.svg", "<svg/>");
+
+  write("assets/temp.png", "synced-img");
+  note("hello", "![[temp.png]]");
+  assert.deepEqual(run().errors, []);
+  assert.equal(fs.readdirSync(dest + "/public/blog-assets").length, 1);
+
+  // Unpublish post to trigger stale pruning
+  note("hello", "", "publish: false");
+  assert.deepEqual(run().errors, []);
+  assert.deepEqual(fs.readdirSync(dest + "/public/blog-assets"), []);
+
+  // Studio images and favicons must remain completely untouched
+  assert.equal(
+    fs.readFileSync(dest + "/public/images/studio/mono-portrait.webp", "utf8"),
+    "studio",
+  );
+  assert.equal(fs.readFileSync(dest + "/public/favicon.ico", "utf8"), "ico");
+  assert.equal(fs.readFileSync(dest + "/public/favicon.svg", "utf8"), "<svg/>");
 });

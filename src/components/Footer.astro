@@ -1,0 +1,67 @@
+---
+export interface SocialItem {
+  label: string;
+  handle: string;
+  url: string;
+  placeholder?: boolean;
+}
+
+export interface Props {
+  socials: SocialItem[];
+  signoff?: string;
+}
+
+const { socials, signoff = "若恰好同频，欢迎写信聊聊。" } = Astro.props;
+
+function formatLabel(s: SocialItem): string {
+  const lower = s.label.toLowerCase();
+  if (s.url.startsWith("mailto:") || lower === "email") {
+    return s.handle.toUpperCase();
+  }
+  if (s.label === "微信" || lower === "wechat") {
+    return `WECHAT / ${s.handle.toUpperCase()}`;
+  }
+  return s.handle
+    ? `${s.label.toUpperCase()} / ${s.handle.toUpperCase()}`
+    : s.label.toUpperCase();
+}
+---
+
+<footer class="footer reveal">
+  <div class="f-links">
+    {
+      socials.map((s) => {
+        if (s.placeholder) {
+          return (
+            <span class="f-link-muted" title="即将开放">
+              {s.label.toUpperCase()}
+            </span>
+          );
+        }
+        if (s.url && !s.url.startsWith("mailto:")) {
+          return (
+            <a
+              class="f-link-btn"
+              href={s.url}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {formatLabel(s)} ↗
+            </a>
+          );
+        }
+        return (
+          <button
+            type="button"
+            class="f-link-btn"
+            data-copy={s.handle}
+            data-label={s.label}
+          >
+            {formatLabel(s)}
+          </button>
+        );
+      })
+    }
+  </div>
+  <span class="f-note">{signoff}</span>
+</footer>

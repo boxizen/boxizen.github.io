@@ -1,0 +1,47 @@
+---
+import type { CommandIndexPayload } from "../lib/command-index";
+
+export interface Props {
+  index: CommandIndexPayload;
+}
+
+const { index } = Astro.props;
+const payloadJson = JSON.stringify(index).replace(/</g, "\\u003c");
+---
+
+<div
+  class="cmd-backdrop"
+  id="cmd-backdrop"
+  role="dialog"
+  aria-modal="true"
+  aria-label="⌘K AI 命令与对话面板"
+  aria-hidden="true"
+>
+  <div class="cmd-dialog">
+    <div class="cmd-top">
+      <input
+        class="cmd-input"
+        id="cmd-input"
+        type="text"
+        autocomplete="off"
+        spellcheck="false"
+        placeholder="输入问题回车问 Edwiin AI，或搜索项目、洞察与指令…"
+      />
+      <button type="button" class="cmd-esc" id="cmd-esc">ESC</button>
+    </div>
+    <div class="cmd-ai-stream" id="cmd-ai-stream" aria-live="polite">
+      <div class="cmd-ai-head">
+        <span id="cmd-ai-label">EDWIIN AI</span>
+        <span id="cmd-ai-status">READY</span>
+      </div>
+      <p class="cmd-ai-text" id="cmd-ai-text"></p>
+    </div>
+    <div class="cmd-list" id="cmd-list" role="listbox"></div>
+  </div>
+</div>
+
+<script
+  type="application/json"
+  id="studio-cmd-index"
+  set:html={payloadJson}
+/>

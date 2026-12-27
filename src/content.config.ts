@@ -1,5 +1,6 @@
 import { defineCollection, z } from "astro:content";
 import { glob } from "astro/loaders";
+
 const s = z.string(),
   b = z.boolean(),
   date = z.coerce.date(),
@@ -7,8 +8,9 @@ const s = z.string(),
   summary = s.optional(),
   tags = s.array().optional(),
   featured = b.optional(),
-  period = s.optional();
+  period = z.union([s, z.number()]).transform(String).optional();
 const url = s.regex(/^(?:$|https?:\/\/|mailto:)/);
+
 const article = {
   title,
   date,
@@ -17,6 +19,7 @@ const article = {
   tags,
   cover: s.optional(),
 };
+
 function collection<T extends z.ZodRawShape>(name: string, fields: T) {
   return defineCollection({
     loader: glob({
@@ -28,19 +31,22 @@ function collection<T extends z.ZodRawShape>(name: string, fields: T) {
     schema: z.object({ publish: b, draft: b.optional(), ...fields }),
   });
 }
+
 export const collections = {
   pages: collection("pages", {
     title,
-    tagline: s,
-    status: s,
-    breadcrumb: s,
-    calloutIcon: s,
-    signoff: s,
-    sideQuestTitle: s,
-    sideQuestBody: s,
-    quests: z.array(z.object({ time: s, done: b, text: s })),
-    socials: z.array(z.object({ label: s, handle: s, url, placeholder: b })),
-    updated: date,
+    tagline: s.optional(),
+    status: s.optional(),
+    breadcrumb: s.optional(),
+    calloutIcon: s.optional(),
+    signoff: s.optional(),
+    sideQuestTitle: s.optional(),
+    sideQuestBody: s.optional(),
+    quests: z.array(z.object({ time: s, done: b.optional(), text: s })),
+    socials: z.array(
+      z.object({ label: s, handle: s, url, placeholder: b.optional() }),
+    ),
+    updated: date.optional(),
   }),
   posts: collection("posts", {
     ...article,
@@ -55,6 +61,8 @@ export const collections = {
     period,
     role: s.optional(),
     status: s.optional(),
+    category: s.optional(),
+    ask: s.optional(),
     link: url.optional(),
     highlights: s.array().optional(),
     order: z.number().optional(),

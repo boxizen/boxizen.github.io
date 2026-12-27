@@ -1,153 +1,227 @@
 ---
-import Layout from "../Layout.astro";
 import { getEntry, render } from "astro:content";
-import { SHOW_EXTENDED_SECTIONS as full } from "../config/site";
-import { entries } from "../entries";
-import Rows from "../Rows.astro";
+import StudioLayout from "../layouts/StudioLayout.astro";
+import Hero from "../components/Hero.astro";
+import IndexRows, { type IndexRowItem } from "../components/IndexRows.astro";
+import FilmLightbox from "../components/FilmLightbox.astro";
+import {
+  PREVIEW_ALL,
+  SHOW_REPRESENTATIVE_WORKS_FALLBACK,
+  SHOW_STUDIO_ARCHIVE_FALLBACK,
+  SHOW_WRITING_EMPTY_STATE,
+  SITE,
+  STAGE_LABEL_MAP,
+  WRITING_EMPTY_MESSAGE,
+  type ArchivePhoto,
+} from "../config/site";
+import { entries, formatYearMonth } from "../entries";
+
 const page = await getEntry("pages", "about");
-if (!page?.data.publish || page.data.draft)
+if (!page?.data.publish || page.data.draft) {
   throw Error("缺少已发布的 about.md");
-const a = page.data;
-const { Content } = await render(page);
-const latest = full ? (await entries("posts")).slice(0, 3) : [];
+}
+
+const about = page.data;
+const { Content: AboutContent } = await render(page);
+
+const syncedProjects = await entries("projects");
+const syncedPosts = await entries("posts");
+const syncedTrips = await entries("trips");
+
+// 02 / WORKS: prioritize real synced projects; fallback to 4 desensitized representative directions
+const workItems: IndexRowItem[] =
+  syncedProjects.length > 0
+    ? syncedProjects.map((p) => ({
+        title: p.data.title,
+        desc: p.data.summary,
+        meta: (p.data.category || p.data.period || "PROJECT").toUpperCase(),
+        href: p.data.link || undefined,
+        external: Boolean(p.data.link),
+        ask: p.data.ask || `介绍一下 ${p.data.title}`,
+      }))
+    : SHOW_REPRESENTATIVE_WORKS_FALLBACK
+      ? SITE.representativeWorks.map((w) => ({
+          title: w.title,
+          desc: w.summary,
+          meta: w.meta,
+          href: w.link,
+          external: Boolean(w.link),
+          ask: w.ask,
+        }))
+      : [];
+
+// 03 / WRITING: production renders ONLY real synced posts; preview renders curated samples
+const postItems: IndexRowItem[] = syncedPosts.slice(0, 6).map((post) => ({
+  title: post.data.title,
+  meta: formatYearMonth(post.data.date),
+  href: `/posts/${encodeURIComponent(post.path)}/`,
+}));
+
+// 04-05 / ARCHIVE: prioritize real synced trips with cover images; fallback to 4 vetted 35mm plates
+const realTripPhotos: ArchivePhoto[] = syncedTrips
+  .filter((t) => !t.sample && Boolean(t.data.cover))
+  .slice(0, 4)
+  .map((t, idx) => ({
+    src: t.data.cover!,
+    alt: t.data.title,
+    title: t.data.title,
+    code: `${String(idx + 1).padStart(2, "0")} / ${(t.data.location || "TRAVEL").toUpperCase()}`,
+    desc: t.data.summary || "",
+    href: `/trips/${encodeURIComponent(t.path)}/`,
+  }));
+
+const archivePhotos: ArchivePhoto[] =
+  realTripPhotos.length > 0
+    ? realTripPhotos
+    : SHOW_STUDIO_ARCHIVE_FALLBACK
+      ? SITE.studioArchivePhotos.map((photo, idx) => {
+          const previewTrip =
+            PREVIEW_ALL && idx < syncedTrips.length ? syncedTrips[idx] : null;
+          return {
+            ...photo,
+            href: previewTrip
+              ? `/trips/${encodeURIComponent(previewTrip.path)}/`
+              : undefined,
+          };
+        })
+      : [];
 ---
 
-<Layout>
-  <div class="t1-hero">
+<StudioLayout current="home" isHome={true}>
+  <Hero />
+
+  <!-- 01. 个人简介（动态读取 src/content/pages/about.md） -->
+  <section class="band reveal" id="v7-profile">
+    <div class="band-label">01 / PROFILE<strong>个人简介</strong></div>
     <div>
-      <h1 class="t1-title">{a.title}</h1><p class="t1-sub">{a.tagline}</p>
+      <div class="prose">
+        <AboutContent />
+      </div>
+      <div class="years">
+        {
+          about.quests.map((q) => (
+            <div class="year-row">
+              <span>{STAGE_LABEL_MAP[q.time] ?? q.time}</span>
+              <span>{q.text}</span>
+            </div>
+          ))
+        }
+      </div>
     </div>
-    <div class="t1-hero-art">
-      <img src="/images/desk-ink.png" alt="书桌与指南针墨线插画" />
+  </section>
+
+  <!-- 02. 做过的项目 -->
+  <section class="band reveal" id="v7-works">
+    <div class="band-label">
+      02 / WORKS<strong>做过的项目</strong>
+      {
+        PREVIEW_ALL && (
+          <a class="band-more" href="/projects/">
+            ALL PROJECTS ↗
+          </a>
+        )
+      }
     </div>
-  </div>
-  <div class="t1-callout">
-    <span class="t1-callout-icon">{a.calloutIcon}</span><div><Content /></div>
-  </div>
-  <h2 class="t1-sec-label">走过的路 <span>QUEST LOG</span></h2>
-  <ul class="t1-quests">
+    <IndexRows items={workItems} />
+  </section>
+
+  <!-- 03. 文章洞察 -->
+  <section class="band reveal" id="v7-writing">
+    <div class="band-label">
+      03 / WRITING<strong>文章洞察</strong>
+      {
+        (PREVIEW_ALL || postItems.length > 0) && (
+          <a class="band-more" href="/posts/">
+            ALL ESSAYS ↗
+          </a>
+        )
+      }
+    </div>
     {
-      a.quests.map((q) => (
-        <li>
-          <>
-            <span class:list={["t1-q-mark", { "is-now": !q.done }]}>
-              {q.done ? "[✓]" : "[▶]"}
-            </span>
-            <span class="t1-q-time">{q.time}</span>
-            <span class="t1-q-text">{q.text}</span>
-          </>
-        </li>
-      ))
+      postItems.length > 0 ? (
+        <IndexRows items={postItems} />
+      ) : (
+        SHOW_WRITING_EMPTY_STATE && (
+          <div class="writing-empty">
+            <p class="writing-empty-text">{WRITING_EMPTY_MESSAGE}</p>
+            <span class="writing-empty-code">00 / OBSIDIAN SYNC</span>
+          </div>
+        )
+      )
     }
-  </ul>
-  <details class="t1-details">
-    <summary>{a.sideQuestTitle}</summary><div class="t1-details-body">
-      {a.sideQuestBody}
-    </div>
-  </details>
+  </section>
+
+  <!-- 04-05. 旅途与亲子（2x2 纯净 35mm 胶片画册 + 电影暗房灯箱） -->
   {
-    full && (
-      <section>
-        <>
-          <h2 class="t1-sec-label">
-            最新写作 <span>RECENT</span>
-          </h2>
-          <Rows items={latest} section="posts" />
-        </>
+    archivePhotos.length > 0 && (
+      <section class="band reveal" id="v7-archive">
+        <div class="band-label">
+          04–05 / ARCHIVE<strong>旅途与亲子</strong>
+          {(PREVIEW_ALL || realTripPhotos.length > 0) && (
+            <a class="band-more" href="/trips/">
+              ALL TRIPS ↗
+            </a>
+          )}
+        </div>
+        <div class="gallery" id="gallery">
+          {archivePhotos.map((photo, idx) => (
+            <figure
+              class="plate"
+              data-photo={idx}
+              tabindex="0"
+              role="button"
+              aria-label={`打开暗房灯箱：${photo.title}`}
+            >
+              <div class="plate-img-wrap">
+                <img
+                  src={photo.src}
+                  alt={photo.alt}
+                  decoding="async"
+                />
+              </div>
+              <figcaption>
+                {photo.title}
+                <span>{photo.code}</span>
+              </figcaption>
+            </figure>
+          ))}
+        </div>
       </section>
     )
   }
-  <div class="t1-egg-wrap">
-    <button class="t1-coffee-btn">☕ 投喂咖啡 · EXP +1</button>
-    <div class="t1-xp-meter" aria-live="polite">
-      EXP <span class="t1-xp-bar"><span class="t1-xp-fill"></span></span><output
-        >100</output
-      >
+
+  <!-- 06. 个人工作台 -->
+  <section class="band reveal" id="v7-system">
+    <div class="band-label">
+      06 / SYSTEM<strong>
+        个人工作台 <span class="sys-dot" title="系统在线"></span>
+      </strong>
     </div>
-  </div>
-  <script is:inline>
-    let xp = 100;
-    try {
-      xp = Math.max(100, parseInt(localStorage.getItem("edwiin.exp")) || 100);
-    } catch {}
-    function paint() {
-      document.querySelector("output").textContent = xp;
-      document.querySelector(".t1-xp-fill").style.width =
-        ((xp - 32) % 100 || 100) + "%";
-    }
-    paint();
-    document.querySelector(".t1-coffee-btn").onclick = () => {
-      xp++;
-      paint();
-      try {
-        localStorage.setItem("edwiin.exp", String(xp));
-      } catch {}
-    };
-  </script>
-  <h2 class="t1-sec-label">传送门 <span>LINKS</span></h2>
-  <footer class="t1-portals">
-    <div class="t1-links">
+    <div class="sys-table" id="sys-table">
       {
-        a.socials.map((s) =>
-          s.placeholder ? (
-            <span
-              class="pending"
-              title="即将开放"
-              aria-label={s.label + " 即将开放"}
+        SITE.systemRows.map((row) => (
+          <div class="sys-row">
+            <button
+              class="sys-trigger"
+              type="button"
+              aria-expanded="false"
             >
-              {s.label}
-            </span>
-          ) : !s.url ? (
-            <button type="button" data-copy={s.handle} data-label={s.label}>
-              {s.label} ({s.handle})
+              <span class="sys-k">{row.key}</span>
+              <span class="sys-v">{row.value}</span>
+              <span class="sys-plus" aria-hidden="true">
+                +
+              </span>
             </button>
-          ) : s.url.startsWith("mailto:") ? (
-            <a href={s.url}>
-              {s.label} ({s.handle})
-            </a>
-          ) : (
-            <a href={s.url} target="_blank" rel="noopener noreferrer">
-              {s.label}
-              {s.handle ? " (" + s.handle + ")" : ""} ↗
-            </a>
-          ),
-        )
+            <div class="sys-fold">
+              <div class="sys-fold-inner">
+                <div class="sys-more">{row.detail}</div>
+              </div>
+            </div>
+          </div>
+        ))
       }
-    </div><span class="t1-signoff">{a.signoff}</span>
-  </footer>
-  <div class="copy-status" aria-live="polite"></div>
-  <script is:inline>
-    const statusLine = document.querySelector(".copy-status");
-    let clearStatus;
-    document.querySelectorAll("[data-copy]").forEach((button) => {
-      button.onclick = async () => {
-        const { copy, label } = button.dataset;
-        let copied = false;
-        try {
-          await navigator.clipboard.writeText(copy);
-          copied = true;
-        } catch {
-          const field = document.createElement("textarea");
-          field.value = copy;
-          field.style.cssText = "position:fixed;top:0;left:0;opacity:0";
-          document.body.append(field);
-          field.select();
-          try {
-            copied = document.execCommand("copy");
-          } catch {
-          } finally {
-            field.remove();
-            button.focus({ preventScroll: true });
-          }
-        }
-        clearTimeout(clearStatus);
-        statusLine.textContent = copied
-          ? "已复制" + label + "号"
-          : "请手动复制 " + copy;
-        clearStatus = setTimeout(() => {
-          statusLine.textContent = "";
-        }, 2000);
-      };
-    });
-  </script>
-</Layout>
+    </div>
+  </section>
+
+  <FilmLightbox slot="overlay" photos={archivePhotos} />
+</StudioLayout>

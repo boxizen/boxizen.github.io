@@ -1,0 +1,58 @@
+---
+export interface IndexRowItem {
+  title: string;
+  desc?: string;
+  meta: string;
+  href?: string;
+  ask?: string;
+  category?: string;
+  external?: boolean;
+}
+
+export interface Props {
+  items: IndexRowItem[];
+}
+
+const { items } = Astro.props;
+---
+
+<div class="idx-list">
+  {
+    items.map((item) =>
+      item.href ? (
+        <a
+          class="idx-row"
+          href={item.href}
+          data-category={item.category}
+          target={item.external ? "_blank" : undefined}
+          rel={item.external ? "noopener noreferrer" : undefined}
+        >
+          <div class="idx-main">
+            <span class="idx-title">{item.title}</span>
+            {item.desc && <span class="idx-desc">{item.desc}</span>}
+          </div>
+          <span class="idx-meta">{item.meta}</span>
+          <span class="idx-arr" aria-hidden="true">
+            ↗
+          </span>
+        </a>
+      ) : (
+        <button
+          type="button"
+          class="idx-row"
+          data-ask={item.ask || item.title}
+          data-category={item.category}
+        >
+          <div class="idx-main">
+            <span class="idx-title">{item.title}</span>
+            {item.desc && <span class="idx-desc">{item.desc}</span>}
+          </div>
+          <span class="idx-meta">{item.meta}</span>
+          <span class="idx-arr" aria-hidden="true">
+            ↗
+          </span>
+        </button>
+      ),
+    )
+  }
+</div>

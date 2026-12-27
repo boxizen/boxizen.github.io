@@ -1,0 +1,50 @@
+---
+import { SITE } from "../config/site";
+
+const slides = SITE.heroSlides;
+---
+
+<section class="hero reveal is-visible" id="top">
+  <div>
+    <p class="hero-eyebrow">{SITE.eyebrow}</p>
+    <h1 class="hero-h1">
+      {SITE.heroTitleLines[0]}<br />{SITE.heroTitleLines[1]}<span
+        class="hero-period">。</span
+      >
+    </h1>
+    <p class="hero-sub">{SITE.heroSubtitle}</p>
+    <div class="hero-actions">
+      <a class="btn-solid" href="#v7-profile">了解更多 ↓</a>
+      <button type="button" class="btn-cmd-trigger" id="open-cmd-btn">
+        <kbd>⌘K</kbd><span>问问 AI</span>
+      </button>
+    </div>
+  </div>
+
+  <div>
+    <div class="hero-stage" id="hero-stage">
+      {
+        slides.map((slide, idx) => (
+          <img
+            class:list={["hero-img", { "is-active": idx === 0 }]}
+            src={slide.src}
+            alt={slide.alt}
+            data-caption={slide.caption}
+            decoding="async"
+          />
+        ))
+      }
+    </div>
+    <div class="hero-cap-bar">
+      <span id="hero-cap">{slides[0]?.caption}</span>
+      <span class="s-arrows">
+        <button type="button" class="s-arrow" id="hero-prev" aria-label="上一张"
+          >&lt;</button
+        >
+        <button type="button" class="s-arrow" id="hero-next" aria-label="下一张"
+          >&gt;</button
+        >
+      </span>
+    </div>
+  </div>
+</section>

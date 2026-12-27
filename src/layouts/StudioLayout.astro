@@ -1,0 +1,558 @@
+---
+import "../styles/studio.css";
+import { getEntry } from "astro:content";
+import Masthead from "../components/Masthead.astro";
+import Footer from "../components/Footer.astro";
+import CommandPalette from "../components/CommandPalette.astro";
+import { SITE } from "../config/site";
+import { buildCommandIndex } from "../lib/command-index";
+
+export interface Props {
+  title?: string;
+  description?: string;
+  current?: "home" | "works" | "writing" | "archive" | "system";
+  isHome?: boolean;
+}
+
+const {
+  title = SITE.defaultTitle,
+  description = SITE.defaultDescription,
+  current = "home",
+  isHome = false,
+} = Astro.props;
+
+const about = await getEntry("pages", "about");
+const socials = about?.data.socials ?? [];
+const signoff = about?.data.signoff ?? "若恰好同频，欢迎写信聊聊。";
+const commandIndex = await buildCommandIndex();
+---
+
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content={description} />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" sizes="any" />
+    <title>{title}</title>
+    <script is:inline>
+      (function () {
+        try {
+          if (localStorage.getItem("edwiin.theme") === "dark") {
+            document.documentElement.classList.add("is-dark");
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div class="v7-root" id="v7-root">
+      <div class="v7-page">
+        <Masthead current={current} isHome={isHome} />
+        <main>
+          <slot />
+        </main>
+        <Footer socials={socials} signoff={signoff} />
+      </div>
+
+      <CommandPalette index={commandIndex} />
+      <slot name="overlay" />
+      <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    </div>
+
+    <script is:inline>
+      (function () {
+        var html = document.documentElement;
+        var btnLight = document.getElementById("btn-light");
+        var btnDark = document.getElementById("btn-dark");
+
+        function syncThemeButtons() {
+          var isDark = html.classList.contains("is-dark");
+          if (btnDark) {
+            btnDark.classList.toggle("active", isDark);
+            btnDark.setAttribute("aria-pressed", String(isDark));
+          }
+          if (btnLight) {
+            btnLight.classList.toggle("active", !isDark);
+            btnLight.setAttribute("aria-pressed", String(!isDark));
+          }
+        }
+
+        function setDark(isDark) {
+          html.classList.toggle("is-dark", isDark);
+          syncThemeButtons();
+          try {
+            localStorage.setItem("edwiin.theme", isDark ? "dark" : "light");
+          } catch (e) {}
+        }
+
+        syncThemeButtons();
+        if (btnLight)
+          btnLight.addEventListener("click", function () {
+            setDark(false);
+          });
+        if (btnDark)
+          btnDark.addEventListener("click", function () {
+            setDark(true);
+          });
+
+        // 2. Scroll Reveal (safe bottom threshold + prefers-reduced-motion)
+        var reveals = document.querySelectorAll(".reveal");
+        var reducedMotion =
+          window.matchMedia &&
+          window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        if (!reducedMotion && "IntersectionObserver" in window) {
+          var io = new IntersectionObserver(
+            function (entries) {
+              entries.forEach(function (en) {
+                if (en.isIntersecting) {
+                  en.target.classList.add("is-visible");
+                  io.unobserve(en.target);
+                }
+              });
+            },
+            { threshold: 0.01, rootMargin: "0px 0px 100px 0px" },
+          );
+          reveals.forEach(function (el) {
+            io.observe(el);
+          });
+        } else {
+          reveals.forEach(function (el) {
+            el.classList.add("is-visible");
+          });
+        }
+
+        // 3. Toast + Copy Email / WeChat
+        var toastEl = document.getElementById("toast");
+        var toastTimer = null;
+        function showToast(msg) {
+          if (!toastEl) return;
+          toastEl.textContent = msg;
+          toastEl.classList.add("show");
+          clearTimeout(toastTimer);
+          toastTimer = setTimeout(function () {
+            toastEl.classList.remove("show");
+          }, 1900);
+        }
+
+        function copyText(value) {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(value).catch(function () {});
+          } else {
+            var field = document.createElement("textarea");
+            field.value = value;
+            field.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+            document.body.appendChild(field);
+            field.select();
+            try {
+              document.execCommand("copy");
+            } catch (e) {}
+            field.remove();
+          }
+          showToast("COPIED: " + value);
+        }
+
+        document.querySelectorAll("[data-copy]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            var v = btn.getAttribute("data-copy");
+            if (v) copyText(v);
+          });
+        });
+
+        // 4. Hero Cross-Fade Carousel
+        var heroImgs = Array.prototype.slice.call(
+          document.querySelectorAll("#hero-stage .hero-img"),
+        );
+        var heroCap = document.getElementById("hero-cap");
+        var heroPrev = document.getElementById("hero-prev");
+        var heroNext = document.getElementById("hero-next");
+        var heroIdx = 0;
+
+        function showHero(next) {
+          if (!heroImgs.length) return;
+          heroIdx = (next + heroImgs.length) % heroImgs.length;
+          heroImgs.forEach(function (im, i) {
+            im.classList.toggle("is-active", i === heroIdx);
+          });
+          if (heroCap) {
+            heroCap.textContent =
+              heroImgs[heroIdx].getAttribute("data-caption") || "";
+          }
+        }
+        if (heroPrev)
+          heroPrev.addEventListener("click", function () {
+            showHero(heroIdx - 1);
+          });
+        if (heroNext)
+          heroNext.addEventListener("click", function () {
+            showHero(heroIdx + 1);
+          });
+
+        // 5. Quiet Inline Accordion in 06 System
+        var sysRows = document.querySelectorAll("#sys-table .sys-row");
+        sysRows.forEach(function (row) {
+          var trigger = row.querySelector(".sys-trigger");
+          if (!trigger) return;
+          trigger.addEventListener("click", function () {
+            var wasOpen = row.classList.contains("is-open");
+            sysRows.forEach(function (r) {
+              r.classList.remove("is-open");
+              var t = r.querySelector(".sys-trigger");
+              if (t) t.setAttribute("aria-expanded", "false");
+            });
+            if (!wasOpen) {
+              row.classList.add("is-open");
+              trigger.setAttribute("aria-expanded", "true");
+            }
+          });
+        });
+
+        // 6. Darkroom Film Lightbox
+        var lbDataEl = document.getElementById("studio-lightbox-data");
+        var lbBackdrop = document.getElementById("lb-backdrop");
+        var lbImg = document.getElementById("lb-img");
+        var lbTitle = document.getElementById("lb-title");
+        var lbDesc = document.getElementById("lb-desc");
+        var lbLink = document.getElementById("lb-link");
+        var PHOTOS = [];
+        if (lbDataEl) {
+          try {
+            PHOTOS = JSON.parse(lbDataEl.textContent || "[]");
+          } catch (e) {
+            PHOTOS = [];
+          }
+        }
+        var photoIdx = 0;
+
+        function openLightbox(idx) {
+          if (!lbBackdrop || !PHOTOS.length) return;
+          photoIdx = (idx + PHOTOS.length) % PHOTOS.length;
+          var p = PHOTOS[photoIdx];
+          if (lbImg) {
+            lbImg.src = p.src;
+            lbImg.alt = p.alt || p.title;
+          }
+          if (lbTitle) lbTitle.textContent = p.title + " · " + p.code;
+          if (lbDesc) lbDesc.textContent = p.desc || "";
+          if (lbLink) {
+            if (p.href) {
+              lbLink.href = p.href;
+              lbLink.hidden = false;
+            } else {
+              lbLink.hidden = true;
+            }
+          }
+          lbBackdrop.classList.add("open");
+          lbBackdrop.setAttribute("aria-hidden", "false");
+        }
+
+        function closeLightbox() {
+          if (!lbBackdrop) return;
+          lbBackdrop.classList.remove("open");
+          lbBackdrop.setAttribute("aria-hidden", "true");
+        }
+
+        document.querySelectorAll("#gallery .plate").forEach(function (el) {
+          function triggerOpen() {
+            openLightbox(Number(el.getAttribute("data-photo") || 0));
+          }
+          el.addEventListener("click", triggerOpen);
+          el.addEventListener("keydown", function (e) {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              triggerOpen();
+            }
+          });
+        });
+        var lbPrev = document.getElementById("lb-prev");
+        var lbNext = document.getElementById("lb-next");
+        var lbClose = document.getElementById("lb-close");
+        if (lbPrev)
+          lbPrev.addEventListener("click", function () {
+            openLightbox(photoIdx - 1);
+          });
+        if (lbNext)
+          lbNext.addEventListener("click", function () {
+            openLightbox(photoIdx + 1);
+          });
+        if (lbClose) lbClose.addEventListener("click", closeLightbox);
+        if (lbBackdrop) {
+          lbBackdrop.addEventListener("click", function (e) {
+            if (e.target === lbBackdrop) closeLightbox();
+          });
+        }
+
+        // 7. Invisible ⌘K AI Command & Streaming Dialogue Modal
+        var cmdIndexEl = document.getElementById("studio-cmd-index");
+        var cmdBackdrop = document.getElementById("cmd-backdrop");
+        var cmdInput = document.getElementById("cmd-input");
+        var cmdList = document.getElementById("cmd-list");
+        var cmdStream = document.getElementById("cmd-ai-stream");
+        var cmdAiLabel = document.getElementById("cmd-ai-label");
+        var cmdAiStatus = document.getElementById("cmd-ai-status");
+        var cmdAiText = document.getElementById("cmd-ai-text");
+        var cmdEsc = document.getElementById("cmd-esc");
+
+        var cmdData = { commands: [], kb: [], fallbackAnswer: "" };
+        if (cmdIndexEl) {
+          try {
+            cmdData = JSON.parse(cmdIndexEl.textContent || "{}");
+          } catch (e) {}
+        }
+
+        var streamTimer = null;
+        var thinkTimer = null;
+        var cmdIndex = 0;
+        var filtered = [];
+
+        function setStreamContent(text, showCaret) {
+          if (!cmdAiText) return;
+          cmdAiText.textContent = text;
+          if (showCaret) {
+            var caret = document.createElement("span");
+            caret.className = "ai-caret";
+            cmdAiText.appendChild(caret);
+          }
+        }
+
+        function answerFor(question) {
+          var q = String(question || "").toLowerCase();
+          var best = null;
+          var bestScore = 0;
+          var kb = cmdData.kb || [];
+          for (var i = 0; i < kb.length; i++) {
+            var entry = kb[i];
+            var score = 0;
+            var kws = entry.keywords || [];
+            for (var j = 0; j < kws.length; j++) {
+              var kw = String(kws[j]).toLowerCase();
+              if (!kw) continue;
+              if (q.indexOf(kw) !== -1) {
+                score += kw.length + 2;
+              } else if (kw.indexOf(q) !== -1 && q.length >= 2) {
+                score += q.length;
+              }
+            }
+            if (score > bestScore) {
+              bestScore = score;
+              best = entry;
+            }
+          }
+          return best ? best.answer : cmdData.fallbackAnswer || "";
+        }
+
+        function runStream(question) {
+          clearTimeout(thinkTimer);
+          clearInterval(streamTimer);
+          if (!cmdStream) return;
+          cmdStream.classList.add("active");
+          if (cmdAiLabel) {
+            cmdAiLabel.textContent =
+              "ASK / " + String(question || "").slice(0, 26);
+          }
+          if (cmdAiStatus) cmdAiStatus.textContent = "THINKING...";
+          setStreamContent("正在检索公开上下文", true);
+          var text = answerFor(question);
+
+          thinkTimer = setTimeout(function () {
+            if (cmdAiStatus) cmdAiStatus.textContent = "STREAMING";
+            if (reducedMotion) {
+              setStreamContent(text, false);
+              if (cmdAiStatus) cmdAiStatus.textContent = "DONE";
+              return;
+            }
+            var i = 0;
+            streamTimer = setInterval(function () {
+              i += 2;
+              var done = i >= text.length;
+              setStreamContent(text.slice(0, i), !done);
+              if (done) {
+                clearInterval(streamTimer);
+                if (cmdAiStatus) cmdAiStatus.textContent = "DONE";
+              }
+            }, 18);
+          }, 180);
+        }
+
+        function runCommand(item) {
+          if (item.kind === "ask") {
+            runStream(item.value);
+            return true;
+          }
+          if (item.kind === "theme") {
+            setDark(!html.classList.contains("is-dark"));
+            return false;
+          }
+          if (item.kind === "scroll") {
+            var target = document.querySelector(item.value);
+            if (target) {
+              target.scrollIntoView({ behavior: "smooth" });
+            } else {
+              window.location.href = "/" + item.value;
+            }
+            return false;
+          }
+          if (item.kind === "nav") {
+            window.location.href = item.value;
+            return false;
+          }
+          if (item.kind === "copy") {
+            copyText(item.value);
+            return false;
+          }
+          return false;
+        }
+
+        function updateSelection() {
+          if (!cmdList) return;
+          var nodes = cmdList.querySelectorAll(".cmd-item");
+          nodes.forEach(function (el, idx) {
+            var selected = idx === cmdIndex;
+            el.classList.toggle("is-selected", selected);
+            el.setAttribute("aria-selected", String(selected));
+            if (selected && el.scrollIntoView) {
+              el.scrollIntoView({ block: "nearest" });
+            }
+          });
+        }
+
+        function renderCmds() {
+          if (!cmdInput || !cmdList) return;
+          var raw = cmdInput.value.trim();
+          var tokens = raw.toLowerCase().split(/\s+/).filter(Boolean);
+          var all = cmdData.commands || [];
+
+          filtered = all.filter(function (c) {
+            if (!tokens.length) return true;
+            var hay = (
+              c.label +
+              " " +
+              c.hint +
+              " " +
+              (c.keywords || "")
+            ).toLowerCase();
+            return tokens.every(function (t) {
+              return hay.indexOf(t) !== -1;
+            });
+          });
+
+          if (raw) {
+            filtered = [
+              {
+                label: "直接问 Edwiin AI：「" + raw + "」",
+                hint: "ENTER",
+                kind: "ask",
+                value: raw,
+              },
+            ].concat(filtered);
+          }
+
+          cmdIndex = 0;
+          cmdList.textContent = "";
+          filtered.forEach(function (c, idx) {
+            var b = document.createElement("button");
+            b.type = "button";
+            b.role = "option";
+            b.className = "cmd-item" + (idx === 0 ? " is-selected" : "");
+            b.setAttribute("aria-selected", String(idx === 0));
+
+            var left = document.createElement("span");
+            left.textContent = c.label;
+            var right = document.createElement("span");
+            right.textContent = c.hint;
+            b.appendChild(left);
+            b.appendChild(right);
+
+            b.addEventListener("click", function () {
+              var keepOpen = runCommand(c);
+              if (!keepOpen) closeCmd();
+            });
+            cmdList.appendChild(b);
+          });
+        }
+
+        function openCmd(initialQuestion) {
+          if (!cmdBackdrop || !cmdInput) return;
+          cmdBackdrop.classList.add("open");
+          cmdBackdrop.setAttribute("aria-hidden", "false");
+          cmdInput.value = "";
+          if (initialQuestion) {
+            renderCmds();
+            runStream(initialQuestion);
+          } else {
+            if (cmdStream) cmdStream.classList.remove("active");
+            renderCmds();
+          }
+          setTimeout(function () {
+            cmdInput.focus();
+          }, 30);
+        }
+
+        function closeCmd() {
+          if (!cmdBackdrop) return;
+          cmdBackdrop.classList.remove("open");
+          cmdBackdrop.setAttribute("aria-hidden", "true");
+        }
+
+        var openCmdBtns = document.querySelectorAll(
+          "#open-cmd-btn, [data-open-cmd]",
+        );
+        openCmdBtns.forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            openCmd();
+          });
+        });
+        if (cmdEsc) cmdEsc.addEventListener("click", closeCmd);
+        if (cmdBackdrop) {
+          cmdBackdrop.addEventListener("click", function (e) {
+            if (e.target === cmdBackdrop) closeCmd();
+          });
+        }
+        if (cmdInput) {
+          cmdInput.addEventListener("input", renderCmds);
+          cmdInput.addEventListener("keydown", function (e) {
+            if (e.key === "ArrowDown") {
+              e.preventDefault();
+              cmdIndex = (cmdIndex + 1) % Math.max(1, filtered.length);
+              updateSelection();
+            } else if (e.key === "ArrowUp") {
+              e.preventDefault();
+              cmdIndex =
+                (cmdIndex - 1 + Math.max(1, filtered.length)) %
+                Math.max(1, filtered.length);
+              updateSelection();
+            } else if (e.key === "Enter" && filtered[cmdIndex]) {
+              e.preventDefault();
+              var keepOpen = runCommand(filtered[cmdIndex]);
+              if (!keepOpen) closeCmd();
+            }
+          });
+        }
+
+        document.querySelectorAll("[data-ask]").forEach(function (row) {
+          row.addEventListener("click", function () {
+            openCmd(row.getAttribute("data-ask"));
+          });
+        });
+
+        window.addEventListener("keydown", function (e) {
+          if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+            e.preventDefault();
+            if (cmdBackdrop && cmdBackdrop.classList.contains("open")) {
+              closeCmd();
+            } else {
+              openCmd();
+            }
+          } else if (e.key === "Escape") {
+            closeCmd();
+            closeLightbox();
+          } else if (lbBackdrop && lbBackdrop.classList.contains("open")) {
+            if (e.key === "ArrowLeft") openLightbox(photoIdx - 1);
+            else if (e.key === "ArrowRight") openLightbox(photoIdx + 1);
+          }
+        });
+      })();
+    </script>
+  </body>
+</html>

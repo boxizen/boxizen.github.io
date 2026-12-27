@@ -1,132 +1,310 @@
 ---
-import Layout from "../Layout.astro";
-import Rows from "../Rows.astro";
-import { sections, SHOW_EXTENDED_SECTIONS } from "../config/site";
-import { entries } from "../entries";
 import { render } from "astro:content";
+import StudioLayout from "../layouts/StudioLayout.astro";
+import IndexRows, { type IndexRowItem } from "../components/IndexRows.astro";
+import { PREVIEW_ALL, sections, type SectionKey } from "../config/site";
+import { entries, formatFullDate, formatYearMonth } from "../entries";
+
 export async function getStaticPaths() {
-  if (!SHOW_EXTENDED_SECTIONS) return [];
-  const paths = [];
-  for (const section of Object.keys(sections)) {
+  const paths: Array<{ params: { route: string }; props: Record<string, any> }> =
+    [];
+  for (const section of Object.keys(sections) as SectionKey[]) {
     const items = await entries(section);
-    paths.push({ params: { route: section }, props: { section, items } });
-    if (["posts", "trips"].includes(section)) {
-      const seen = new Set();
-      for (const item of items) {
+    // In production mode, only generate routes for sections that have real synced entries
+    if (!PREVIEW_ALL && items.length === 0) continue;
+
+    paths.push({
+      params: { route: section },
+      props: { section, items },
+    });
+
+    if (section === "posts" || section === "trips") {
+      const seen = new Set<string>();
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
         if (seen.has(item.path)) throw Error("重复 slug " + item.path);
         seen.add(item.path);
         paths.push({
-          params: { route: section + "/" + item.path },
-          props: { section, item },
+          params: { route: `${section}/${item.path}` },
+          props: {
+            section,
+            item,
+            prevItem: items[i - 1] ?? null,
+            nextItem: items[i + 1] ?? null,
+          },
         });
       }
     }
   }
   return paths;
 }
-const { section, items = [], item } = Astro.props;
-const title = sections[section];
-const data = item?.data;
-const { Content, headings = [] } = item ? await render(item) : {};
-const categories = [...new Set(items.map((e) => e.data.category))];
+
+const { section, items = [], item = null, prevItem = null, nextItem = null } =
+  Astro.props as {
+    section: SectionKey;
+    items?: any[];
+    item?: any;
+    prevItem?: any;
+    nextItem?: any;
+  };
+
+const sectionTitle = sections[section];
+const navCurrent =
+  section === "posts"
+    ? "writing"
+    : section === "trips"
+      ? "archive"
+      : section === "projects"
+        ? "works"
+        : "writing";
+
+const renderedDetail = item ? await render(item) : null;
+const DetailContent = renderedDetail?.Content;
+const headings = (renderedDetail?.headings ?? []).filter(
+  (h) => h.depth >= 2 && h.depth <= 3,
+);
+const readingMinutes = item
+  ? Math.max(1, Math.ceil((item.body?.length || 0) / 380))
+  : 1;
+
+const categories =
+  section === "posts"
+    ? [...new Set(items.map((e) => e.data.category).filter(Boolean))]
+    : [];
+
+const rowItems: IndexRowItem[] =
+  section === "posts" || section === "trips"
+    ? items.map((e) => ({
+        title: e.data.title,
+        desc: e.data.summary,
+        meta:
+          section === "trips" && e.data.location
+            ? `${e.data.location} · ${formatYearMonth(e.data.date)}`
+            : formatYearMonth(e.data.date),
+        href: `/${section}/${encodeURIComponent(e.path)}/`,
+        category: e.data.category,
+      }))
+    : [];
+
+const renderedStack =
+  !item && (section === "projects" || section === "takes")
+    ? await Promise.all(
+        items.map(async (entry) => ({
+          entry,
+          Content: (await render(entry)).Content,
+        })),
+      )
+    : [];
 ---
 
-<Layout title={(data?.title || title) + " · Edwiin"}>
+<StudioLayout
+  title={`${item ? item.data.title : sectionTitle} · Edwiin`}
+  description={item?.data.summary || `${sectionTitle} · Edwiin`}
+  current={navCurrent}
+>
   {
-    item ? (
-      <>
-        <a href={"/" + section}>← {title}</a>
-        <h1>{data.title}</h1>
-        <small>
-          {item.sample && "本地预览样例 · "}
-          {data.date.toISOString().slice(0, 10)} ·{" "}
-          {data.category || data.location || title} {data.period} · 约{" "}
-          {Math.max(1, Math.ceil(item.body.length / 400))} 分钟
-        </small>
-        <>
-          <article>
-            {data.cover && <img src={data.cover} alt={data.title} />}
-            {headings.length > 0 && (
-              <aside class="toc">
-                目录
+    item && DetailContent ? (
+      <article class="reveal is-visible">
+        <a class="sub-back" href={`/${section}/`}>
+          ← 返回{sectionTitle}
+        </a>
+
+        <header class="sub-header">
+          <p class="sub-kicker">
+            {section.toUpperCase()}
+            {item.sample ? " · PREVIEW SAMPLE" : ""}
+          </p>
+          <h1 class="sub-title">{item.data.title}</h1>
+          <div class="sub-meta">
+            <span>{formatFullDate(item.data.date)}</span>
+            {(item.data.category || item.data.location) && (
+              <span>{item.data.category || item.data.location}</span>
+            )}
+            {item.data.period && <span>{item.data.period}</span>}
+            <span>约 {readingMinutes} 分钟阅读</span>
+          </div>
+          {item.data.summary && <p class="sub-summary">{item.data.summary}</p>}
+        </header>
+
+        {item.data.cover && (
+          <figure class="article-cover">
+            <img src={item.data.cover} alt={item.data.title} />
+          </figure>
+        )}
+
+        <div class:list={["article-grid", { "has-toc": headings.length > 0 }]}>
+          {headings.length > 0 && (
+            <aside class="toc" aria-label="文章目录">
+              <p class="toc-title">CONTENTS</p>
+              <nav class="toc-list">
                 {headings.map((h) => (
                   <a
-                    style={"margin-left:" + Math.max(0, h.depth - 2) + "em"}
-                    href={"#" + h.slug}
+                    href={`#${h.slug}`}
+                    style={`padding-left: ${Math.max(0, h.depth - 2) * 12}px`}
                   >
                     {h.text}
                   </a>
                 ))}
-              </aside>
-            )}
-            <Content />
-          </article>
-          <a href={"/" + section}>← 返回{title}</a>
-        </>
-      </>
+              </nav>
+            </aside>
+          )}
+
+          <div class="article-body">
+            <DetailContent />
+          </div>
+        </div>
+
+        {(prevItem || nextItem) && (
+          <nav class="pager" aria-label="上下篇导航">
+            <div>
+              {prevItem && (
+                <a
+                  class="pager-link"
+                  href={`/${section}/${encodeURIComponent(prevItem.path)}/`}
+                >
+                  <span class="pager-dir">← PREV</span>
+                  <span class="pager-name">{prevItem.data.title}</span>
+                </a>
+              )}
+            </div>
+            <div>
+              {nextItem && (
+                <a
+                  class="pager-link is-next"
+                  href={`/${section}/${encodeURIComponent(nextItem.path)}/`}
+                >
+                  <span class="pager-dir">NEXT →</span>
+                  <span class="pager-name">{nextItem.data.title}</span>
+                </a>
+              )}
+            </div>
+          </nav>
+        )}
+      </article>
     ) : (
-      <>
-        <h1>{title}</h1>
-        {!items.length && <p>还没有公开记录。</p>}
-        {section === "posts" && (
-          <div class="filters">
-            {["", ...categories].map((c) => (
-              <button aria-pressed={c === ""} value={c}>
-                {c || "全部"}
+      <section class="reveal is-visible">
+        <a class="sub-back" href="/">
+          ← 返回首页
+        </a>
+
+        <header class="sub-header">
+          <p class="sub-kicker">
+            {section.toUpperCase()}
+            {items[0]?.sample ? " · PREVIEW SAMPLE" : ""}
+          </p>
+          <h1 class="sub-title">{sectionTitle}</h1>
+          <div class="sub-meta">
+            <span>{String(items.length).padStart(2, "0")} ENTRIES</span>
+          </div>
+        </header>
+
+        {section === "posts" && categories.length > 1 && (
+          <div class="filter-bar" role="group" aria-label="按分类筛选">
+            {["", ...categories].map((cat) => (
+              <button
+                type="button"
+                class="filter-btn"
+                aria-pressed={cat === "" ? "true" : "false"}
+                value={cat}
+              >
+                {cat || "全部"}
               </button>
             ))}
           </div>
         )}
-        {["posts", "trips"].includes(section) ? (
-          <Rows items={items} section={section} />
+
+        {items.length === 0 ? (
+          <div class="writing-empty">
+            <p class="writing-empty-text">暂无公开记录。</p>
+            <span class="writing-empty-code">00 / ARCHIVE</span>
+          </div>
+        ) : section === "posts" || section === "trips" ? (
+          <IndexRows items={rowItems} />
         ) : (
-          items.map(async (e) => {
-            const { Content } = await render(e);
-            const d = e.data;
-            return (
-              <article>
-                <small>
-                  {e.sample && "本地预览样例 · "}
-                  {d.date?.toISOString().slice(0, 10)} {d.period} {d.role}{" "}
-                  {d.status}
-                </small>
-                <h2>{d.title}</h2>
-                {d.summary}
-                <Content />
-                {d.highlights?.map((t) => (
-                  <p>✓ {t}</p>
-                ))}
-                {d.link && <a href={d.link}>查看项目 ↗</a>}
+          <div class="detail-stack">
+            {renderedStack.map(({ entry, Content }) => (
+              <article class="detail-card">
+                <div class="detail-side">
+                  {entry.data.category ||
+                    entry.data.period ||
+                    (entry.data.date ? formatFullDate(entry.data.date) : "")}
+                </div>
+                <div>
+                  {entry.data.title && <h2>{entry.data.title}</h2>}
+                  {entry.data.summary && (
+                    <p class="prose" style="margin-bottom: 14px;">
+                      {entry.data.summary}
+                    </p>
+                  )}
+                  <div class="article-body">
+                    <Content />
+                  </div>
+                  {entry.data.highlights &&
+                    entry.data.highlights.length > 0 && (
+                      <ul class="detail-highlights">
+                        {entry.data.highlights.map((h: string) => (
+                          <li>{h}</li>
+                        ))}
+                      </ul>
+                    )}
+                  {entry.data.link ? (
+                    <p style="margin-top: 16px;">
+                      <a
+                        class="band-more"
+                        href={entry.data.link}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        VISIT PROJECT ↗
+                      </a>
+                    </p>
+                  ) : entry.data.ask ? (
+                    <p style="margin-top: 16px;">
+                      <button
+                        type="button"
+                        class="f-link-btn"
+                        data-ask={entry.data.ask}
+                      >
+                        ⌘K 深入解读 ↗
+                      </button>
+                    </p>
+                  ) : null}
+                </div>
               </article>
-            );
-          })
+            ))}
+          </div>
         )}
-      </>
+      </section>
     )
   }
+
   <script is:inline>
-    document.querySelectorAll(".filters button").forEach(
-      (btn) =>
-        (btn.onclick = () => {
-          document
-            .querySelectorAll(".filters button")
-            .forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
-          document
-            .querySelectorAll("[data-category]")
-            .forEach(
-              (row) =>
-                (row.hidden =
-                  !!btn.value && row.dataset.category !== btn.value),
-            );
-        }),
-    );
-    document.querySelectorAll("article p > img:only-child").forEach((img) => {
-      if (!img.alt || img.parentElement.textContent.trim()) return;
-      const f = document.createElement("figure"),
-        c = document.createElement("figcaption");
-      c.textContent = img.alt;
-      img.parentElement.replaceWith(f);
-      f.append(img, c);
-    });
+    (function () {
+      var filterBtns = document.querySelectorAll(".filter-bar .filter-btn");
+      filterBtns.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          filterBtns.forEach(function (b) {
+            b.setAttribute("aria-pressed", String(b === btn));
+          });
+          var val = btn.value;
+          document.querySelectorAll("[data-category]").forEach(function (row) {
+            row.hidden = Boolean(val) && row.getAttribute("data-category") !== val;
+          });
+        });
+      });
+
+      document
+        .querySelectorAll(".article-body p > img:only-child")
+        .forEach(function (img) {
+          var parent = img.parentElement;
+          if (!parent || !img.alt || parent.textContent.trim()) return;
+          var fig = document.createElement("figure");
+          var cap = document.createElement("figcaption");
+          cap.textContent = img.alt;
+          parent.replaceWith(fig);
+          fig.appendChild(img);
+          fig.appendChild(cap);
+        });
+    })();
   </script>
-</Layout>
+</StudioLayout>
