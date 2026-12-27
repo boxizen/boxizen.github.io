@@ -203,7 +203,7 @@ const archivePhotos: ArchivePhoto[] =
                     data-photo={idx}
                     tabindex="0"
                     role="button"
-                    aria-label={`打开暗房灯箱：${photo.title}`}
+                    aria-label={`查看原彩照片：${photo.title}`}
                   >
                     <div class="plate-img-wrap">
                       <div class="plate-hover-zoom">
@@ -235,7 +235,7 @@ const archivePhotos: ArchivePhoto[] =
     )
   }
   {
-    archivePhotos.length > 0 && (
+    (archivePhotos.length > 0 || (home?.heroSlides?.length ?? 0) > 0) && (
       <FilmLightbox slot="overlay" photos={archivePhotos} />
     )
   }

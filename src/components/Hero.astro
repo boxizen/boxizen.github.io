@@ -70,7 +70,13 @@ const showSlideArrows = slides.length > 1;
   {
     hasSlides && (
       <div class="hero-media hero-stagger" style="--stagger-i: 4">
-        <div class="hero-stage" id="hero-stage">
+        <div
+          class="hero-stage"
+          id="hero-stage"
+          role="button"
+          tabindex="0"
+          aria-label={`查看原彩照片：${slides[0]?.caption || slides[0]?.alt || "首屏摄影"}`}
+        >
           {slides.map((slide, idx) => (
             <img
               class:list={["hero-img", { "is-active": idx === 0 }]}
