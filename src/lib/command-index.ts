@@ -82,6 +82,21 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
         ]
       : [];
 
+  const allWishlistTerms =
+    travel?.data.publish && !travel.data.draft && travel.data.wishlist?.length
+      ? [
+          ...new Set(
+            travel.data.wishlist.flatMap((w) =>
+              typeof w === "string"
+                ? [w]
+                : [w.country, w.countryCode, w.region ?? "", w.month ?? ""].filter(
+                    Boolean,
+                  ),
+            ),
+          ),
+        ]
+      : [];
+
   const commands: CommandItem[] = [
     {
       label: "问问 AI：介绍一下 Boxi",
@@ -113,8 +128,8 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
       label: "问问 AI：Boxi 去过哪些国家和城市",
       hint: "ASK AI",
       kind: "ask",
-      value: "Boxi 的旅行足迹去过哪些国家和城市，以及未来有什么计划行程",
-      keywords: `footprints travel map 足迹 国家 城市 世界地图 计划 2027 2017年前 ${allTravelPlaces.join(" ")}`,
+      value: "Boxi 的旅行足迹去过哪些国家和城市，以及未来有哪些心愿清单和计划行程",
+      keywords: `footprints travel map wishlist 足迹 国家 城市 世界地图 心愿清单 计划 2027 2017年前 ${allTravelPlaces.join(" ")} ${allWishlistTerms.join(" ")}`,
     },
     {
       label: "切换工作室明暗主题（Light / Dark）",
@@ -153,8 +168,7 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
       hint: "FOOTPRINTS",
       kind: "scroll",
       value: "#v7-footprints",
-      keywords:
-        "footprints travel map archive trips family 足迹 地图 世界地图 旅途 亲子 胶片 影像",
+      keywords: `footprints travel map archive trips family wishlist 足迹 地图 世界地图 心愿清单 旅途 亲子 胶片 影像 ${allWishlistTerms.join(" ")}`,
     },
   ];
 
@@ -356,11 +370,15 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
     const visitedCountries = Object.values(travelData.countries).filter(
       (c) => c.status === "visited",
     );
-    const wishlistCountries = Object.values(travelData.countries).filter(
+    const scheduledCountries = Object.values(travelData.countries).filter(
+      (c) => c.status === "scheduled",
+    );
+    const openWishlistCountries = Object.values(travelData.countries).filter(
       (c) => c.status === "wishlist",
     );
+    const allWishlistCountries = [...scheduledCountries, ...openWishlistCountries];
     const allCountryNames = visitedCountries.map((c) => c.name).join(" · ");
-    const wishlistNames = wishlistCountries.map((c) => c.name).join(" · ");
+    const wishlistNames = allWishlistCountries.map((c) => c.name).join(" · ");
     const startLabel =
       travelData.stats.timelineStart ||
       (travelData.stats.yearMin ? String(travelData.stats.yearMin) : "");
@@ -368,21 +386,27 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
       startLabel && travelData.stats.yearMax
         ? `${startLabel} — ${travelData.stats.yearMax}`
         : "";
-    const wishlistSummary =
-      wishlistCountries.length > 0
-        ? ` 另有 ${wishlistCountries.length} 国计划行程：${wishlistCountries
+    const scheduledSummary =
+      scheduledCountries.length > 0
+        ? ` 已排期 ${scheduledCountries.length} 处：${scheduledCountries
             .map(
               (c) => `${c.name}（${c.wishlistMonth || c.wishlistYear || "计划"}）`,
             )
+            .join(" · ")}。`
+        : "";
+    const openWishlistSummary =
+      openWishlistCountries.length > 0
+        ? ` 心愿清单待启程 ${openWishlistCountries.length} 处：${openWishlistCountries
+            .map((c) => c.name)
             .join(" · ")}。`
         : "";
 
     docs.push({
       id: "footprints-overview",
       section: "FOOTPRINTS",
-      title: `我的足迹 · ${travelData.stats.countryCount} 个国家 · ${travelData.stats.placeCount} 处地点${wishlistCountries.length > 0 ? ` · ${wishlistCountries.length} 处计划` : ""}`,
-      excerpt: `${yearRange ? `${yearRange} 期间` : ""}共走过 ${travelData.stats.countryCount} 个国家（${allCountryNames}），累计 ${travelData.stats.placeCount} 处地点。${wishlistSummary}`,
-      keywords: `足迹 旅行 地图 世界地图 国家 城市 时间轴 计划 行程 travel footprints map wishlist ${startLabel} ${allCountryNames} ${wishlistNames} ${allTravelPlaces.join(" ")}`,
+      title: `我的足迹 · ${travelData.stats.countryCount} / ${travelData.stats.totalDestinations} 目的地已达${allWishlistCountries.length > 0 ? `（${travelData.stats.visitedPercent}%）` : ""}`,
+      excerpt: `${yearRange ? `${yearRange} 期间` : ""}共走过 ${travelData.stats.countryCount} 个国家（${allCountryNames}），累计 ${travelData.stats.placeCount} 处地点。${scheduledSummary}${openWishlistSummary}`,
+      keywords: `足迹 旅行 地图 世界地图 国家 城市 时间轴 计划 行程 心愿清单 travel footprints map wishlist ${startLabel} ${allCountryNames} ${wishlistNames} ${allTravelPlaces.join(" ")}`,
       href: "#v7-footprints",
     });
 
@@ -416,17 +440,31 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
       });
     }
 
-    for (const country of wishlistCountries) {
+    for (const country of scheduledCountries) {
       const slot =
         country.wishlistMonth ||
         (country.wishlistYear ? String(country.wishlistYear) : "计划");
+      const region = country.region || "其他";
       const note = country.wishlistNote || `${slot} 计划行程`;
       docs.push({
         id: `footprints-plan-${country.code}`,
         section: "FOOTPRINTS",
         title: `计划行程 · ${country.name}（${slot}）`,
-        excerpt: `${country.name}：${note}。`,
-        keywords: `${country.name} ${country.code} ${slot} ${country.wishlistYear ?? ""} ${note} 计划 欧洲 行程 足迹 旅行 地图 wishlist plan travel footprints`,
+        excerpt: `${country.name}（${region}）：${note}。`,
+        keywords: `${country.name} ${country.code} ${region} ${slot} ${country.wishlistYear ?? ""} ${note} 计划 行程 心愿清单 足迹 旅行 地图 wishlist plan travel footprints`,
+        href: "#v7-footprints",
+      });
+    }
+
+    for (const country of openWishlistCountries) {
+      const region = country.region || "其他";
+      const note = country.wishlistNote || "心愿目的地";
+      docs.push({
+        id: `footprints-wish-${country.code}`,
+        section: "FOOTPRINTS",
+        title: `心愿清单 · ${country.name}（${region}）`,
+        excerpt: `${country.name}（${region}）：${note}。`,
+        keywords: `${country.name} ${country.code} ${region} ${note} 心愿清单 心愿 目的地 足迹 旅行 地图 wishlist travel footprints`,
         href: "#v7-footprints",
       });
     }

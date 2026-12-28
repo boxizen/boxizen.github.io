@@ -1,4 +1,4 @@
-import { geoNaturalEarth1, geoPath } from "d3-geo";
+import { geoAzimuthalEqualArea, geoNaturalEarth1, geoPath } from "d3-geo";
 import { feature } from "topojson-client";
 import type { Topology, GeometryCollection } from "topojson-specification";
 import type {
@@ -31,9 +31,13 @@ export interface RawTrip {
   groups?: RawGroup[];
 }
 
+export type CountryStatus = "visited" | "scheduled" | "wishlist";
+
 export type RawWishlistItem =
   | string
   | {
+      status?: "scheduled" | "wishlist";
+      region?: string;
       year?: number;
       month?: string;
       countryCode: string;
@@ -57,22 +61,55 @@ export interface CountryYearDetail {
 export interface CountryInfo {
   code: string;
   name: string;
-  status: "visited" | "wishlist";
+  status: CountryStatus;
   colorVar: string;
   inApac: boolean;
   tripCount: number;
   years: number[];
   yearDetails: CountryYearDetail[];
+  region?: string;
   wishlistNote?: string;
   wishlistYear?: number;
   wishlistMonth?: string;
+}
+
+export interface WishlistItemInfo {
+  code: string;
+  name: string;
+  status: "scheduled" | "wishlist";
+  region: string;
+  month?: string;
+  year?: number;
+  note: string;
+}
+
+export interface WishlistGroupRow {
+  key: string;
+  label: string;
+  isScheduled: boolean;
+  count: number;
+  countPadded: string;
+  items: WishlistItemInfo[];
+}
+
+export interface PolarInsetData {
+  code: string;
+  name: string;
+  status: CountryStatus;
+  colorVar: string;
+  cx: number;
+  cy: number;
+  r: number;
+  clipR: number;
+  labelY: number;
+  d: string;
 }
 
 export interface TimelineYearItem {
   key: string;
   label: string;
   year: number;
-  status: "visited" | "wishlist";
+  status: "visited" | "scheduled";
   countryCodes: string[];
   countryNames: string;
   placesSummary: string;
@@ -87,7 +124,7 @@ export interface MapCountryPath {
   id: string;
   code: string | null;
   name: string;
-  status: "visited" | "wishlist" | "default";
+  status: CountryStatus | "default";
   colorVar: string | null;
   d: string;
 }
@@ -104,7 +141,7 @@ export interface MapHitTarget {
 export interface CountryIndexItem {
   code: string;
   name: string;
-  status: "visited" | "wishlist";
+  status: CountryStatus;
   colorVar: string;
 }
 
@@ -127,17 +164,27 @@ export interface TravelMapData {
   stats: {
     countryCount: number;
     placeCount: number;
+    scheduledCount: number;
+    openWishlistCount: number;
     wishlistCount: number;
+    totalDestinations: number;
+    visitedPercent: number;
+    visitedBarPct: number;
+    scheduledBarPct: number;
+    scheduledLegendLabel: string;
     yearMin: number | null;
     yearMax: number | null;
     timelineStart: string | null;
     timelineEnd: string | null;
     hasWishlist: boolean;
+    hasScheduled: boolean;
   };
   paths: MapCountryPath[];
   hitTargets: MapHitTarget[];
   countryIndex: CountryIndexItem[];
-  sgMarker: (ProjectedPoint & { status: "visited" | "wishlist"; colorVar: string }) | null;
+  wishlistGroups: WishlistGroupRow[];
+  polarInset: PolarInsetData | null;
+  sgMarker: (ProjectedPoint & { status: CountryStatus; colorVar: string }) | null;
   cities: CityMarker[];
   countries: Record<string, CountryInfo>;
   timeline: TimelineYearItem[];
@@ -149,6 +196,7 @@ export interface TravelMapData {
 export const ISO2_TO_NUMERIC: Record<string, string> = {
   AF: "004",
   AL: "008",
+  AQ: "010",
   DZ: "012",
   AO: "024",
   AR: "032",
@@ -352,10 +400,8 @@ const SMALL_COUNTRY_HIT_RADIUS: Record<string, number> = {
 
 const FALLBACK_TONE_COUNT = 8;
 
-function resolveCountryColorVar(
-  code: string,
-  status: "visited" | "wishlist",
-): string {
+function resolveCountryColorVar(code: string, status: CountryStatus): string {
+  if (status === "scheduled") return "var(--map-scheduled)";
   if (status === "wishlist") return "var(--map-wishlist)";
   if (COUNTRY_COLOR_VAR[code]) return COUNTRY_COLOR_VAR[code];
   const hash =
@@ -508,51 +554,70 @@ export function buildTravelMapData(
     });
   }
 
-  // Optional wishlist items (does not override visited status)
-  const wishlistEntries: Array<{
-    code: string;
-    country: string;
-    year: number;
-    key: string;
-    note: string;
-  }> = [];
+  // Optional wishlist items (visited trips always win on deduplication)
+  const seenWishlistCodes = new Set<string>();
+  const scheduledEntries: Array<WishlistItemInfo & { slotKey: string }> = [];
+  const openWishlistEntries: WishlistItemInfo[] = [];
+
   for (const rawItem of wishlist) {
     if (typeof rawItem === "string") continue;
     const code = rawItem.countryCode.toUpperCase();
+    if (countries[code] || seenWishlistCodes.has(code)) continue;
+    seenWishlistCodes.add(code);
+
     const monthStr = rawItem.month ? String(rawItem.month).trim() : undefined;
-    const yearNum =
+    const parsedYear =
       rawItem.year ??
       (monthStr ? Number.parseInt(monthStr.slice(0, 4), 10) : undefined);
-    const key = monthStr || (yearNum ? String(yearNum) : "计划");
-    const note = rawItem.note?.trim() || `${key} 计划行程`;
+    const yearNum =
+      typeof parsedYear === "number" && Number.isFinite(parsedYear)
+        ? parsedYear
+        : undefined;
+    const resolvedStatus: "scheduled" | "wishlist" =
+      rawItem.status === "scheduled" || rawItem.status === "wishlist"
+        ? rawItem.status
+        : monthStr || yearNum
+          ? "scheduled"
+          : "wishlist";
+    const region = rawItem.region?.trim() || "其他";
+    const slotKey = monthStr || (yearNum ? String(yearNum) : "计划");
+    const defaultNote =
+      resolvedStatus === "scheduled" ? `${slotKey} 计划行程` : "心愿目的地";
+    const note = rawItem.note?.trim() || defaultNote;
 
-    if (!countries[code]) {
-      countries[code] = {
-        code,
-        name: rawItem.country,
-        status: "wishlist",
-        colorVar: resolveCountryColorVar(code, "wishlist"),
-        inApac: false,
-        tripCount: 0,
-        years: yearNum ? [yearNum] : [],
-        yearDetails: [],
-        wishlistNote: note,
-        wishlistYear: yearNum,
-        wishlistMonth: monthStr,
-      };
-    }
-    if (countries[code].status === "wishlist") {
-      wishlistEntries.push({
-        code,
-        country: rawItem.country,
-        year: yearNum ?? 9999,
-        key,
-        note,
-      });
+    countries[code] = {
+      code,
+      name: rawItem.country,
+      status: resolvedStatus,
+      colorVar: resolveCountryColorVar(code, resolvedStatus),
+      inApac: false,
+      tripCount: 0,
+      years: yearNum ? [yearNum] : [],
+      yearDetails: [],
+      region,
+      wishlistNote: note,
+      wishlistYear: yearNum,
+      wishlistMonth: monthStr,
+    };
+
+    const item: WishlistItemInfo = {
+      code,
+      name: rawItem.country,
+      status: resolvedStatus,
+      region,
+      month: monthStr,
+      year: yearNum,
+      note,
+    };
+
+    if (resolvedStatus === "scheduled") {
+      scheduledEntries.push({ ...item, slotKey });
+    } else {
+      openWishlistEntries.push(item);
     }
   }
 
-  // 2. Build reverse-chronological timeline nodes (planned wishlist slots first, then visited years newest -> oldest)
+  // 2. Build reverse-chronological timeline nodes (scheduled slots first, then visited years newest -> oldest)
   const yearsDesc = [...new Set(trips.map((t) => t.year))].sort(
     (a, b) => b - a,
   );
@@ -605,40 +670,76 @@ export function buildTravelMapData(
     };
   });
 
-  // Group wishlist entries by month/year key (e.g. "2027.10" -> 瑞士 · 法国)
-  const wishlistByKey = new Map<
+  // Group scheduled entries by month/year key (e.g. "2027.10" -> 瑞士 · 法国)
+  const scheduledByKey = new Map<
     string,
-    { year: number; entries: typeof wishlistEntries }
+    { year: number; entries: Array<WishlistItemInfo & { slotKey: string }> }
   >();
-  for (const w of wishlistEntries) {
-    if (!wishlistByKey.has(w.key)) {
-      wishlistByKey.set(w.key, { year: w.year, entries: [] });
+  for (const w of scheduledEntries) {
+    if (!scheduledByKey.has(w.slotKey)) {
+      scheduledByKey.set(w.slotKey, { year: w.year ?? 9999, entries: [] });
     }
-    const bucket = wishlistByKey.get(w.key)!;
+    const bucket = scheduledByKey.get(w.slotKey)!;
     if (!bucket.entries.some((e) => e.code === w.code)) {
       bucket.entries.push(w);
     }
   }
-  const plannedTimeline: TimelineYearItem[] = [...wishlistByKey.entries()]
+  const plannedTimeline: TimelineYearItem[] = [...scheduledByKey.entries()]
     .sort((a, b) => b[1].year - a[1].year || b[0].localeCompare(a[0]))
     .map(([key, bucket]) => ({
       key,
       label: key,
       year: bucket.year,
-      status: "wishlist",
+      status: "scheduled",
       countryCodes: bucket.entries.map((e) => e.code),
-      countryNames: bucket.entries.map((e) => e.country).join(" · "),
+      countryNames: bucket.entries.map((e) => e.name).join(" · "),
       placesSummary: bucket.entries[0]?.note || `${key} 计划行程`,
       details: bucket.entries.map((e) => ({
         code: e.code,
-        country: e.country,
+        country: e.name,
         text: e.note,
       })),
     }));
 
   const timeline: TimelineYearItem[] = [...plannedTimeline, ...visitedTimeline];
 
-  // 3. Build Natural Earth 1 static SVG paths (excluding Antarctica 010)
+  // Build symmetric pure-Chinese wishlist groups (scheduled rows first, then open wishlist by region)
+  const wishlistGroups: WishlistGroupRow[] = [];
+  const scheduledSlotsAsc = [...scheduledByKey.entries()].sort(
+    (a, b) => a[1].year - b[1].year || a[0].localeCompare(b[0]),
+  );
+  for (const [slotKey, bucket] of scheduledSlotsAsc) {
+    const items: WishlistItemInfo[] = bucket.entries.map(
+      ({ slotKey: _slot, ...rest }) => rest,
+    );
+    wishlistGroups.push({
+      key: `scheduled:${slotKey}`,
+      label: slotKey === "计划" ? "计划" : `${slotKey} 计划`,
+      isScheduled: true,
+      count: items.length,
+      countPadded: String(items.length).padStart(2, "0"),
+      items,
+    });
+  }
+  const openByRegion = new Map<string, WishlistItemInfo[]>();
+  for (const entry of openWishlistEntries) {
+    if (!openByRegion.has(entry.region)) {
+      openByRegion.set(entry.region, []);
+    }
+    openByRegion.get(entry.region)!.push(entry);
+  }
+  for (const [region, items] of openByRegion.entries()) {
+    wishlistGroups.push({
+      key: `region:${region}`,
+      label: region,
+      isScheduled: false,
+      count: items.length,
+      countPadded: String(items.length).padStart(2, "0"),
+      items,
+    });
+  }
+
+  // 3. Build Natural Earth 1 static SVG paths (strictly excluding Antarctica 010 from main map)
   const topology = worldAtlas as unknown as Topology<{
     countries: GeometryCollection<{ name?: string }>;
   }>;
@@ -646,6 +747,10 @@ export function buildTravelMapData(
     topology,
     topology.objects.countries,
   ) as unknown as FeatureCollection<Geometry, { name?: string }>;
+
+  const antarcticaFeat = rawCollection.features.find(
+    (f) => String(f.id ?? "").padStart(3, "0") === "010",
+  );
 
   const filteredFeatures = rawCollection.features
     .filter((f) => String(f.id ?? "").padStart(3, "0") !== "010")
@@ -712,12 +817,44 @@ export function buildTravelMapData(
   // Larger area first so smaller countries sit higher in SVG paint/hit order
   hitTargets.sort((a, b) => b.area - a.area);
 
-  // Build minimalist country quick-index order (preferred APAC order, then any future additions)
+  // Build bottom-left South Pole azimuthal circular inset for Antarctica (AQ / 010)
+  let polarInset: PolarInsetData | null = null;
+  if (countries.AQ && antarcticaFeat) {
+    countries.AQ.inApac = false;
+    const cx = 122;
+    const cy = 324;
+    const r = 34;
+    const clipR = 32.8;
+    const pad = 6;
+    const polarProjection = geoAzimuthalEqualArea()
+      .rotate([0, 90, 0])
+      .fitExtent(
+        [
+          [cx - r + pad, cy - r + pad],
+          [cx + r - pad, cy + r - pad],
+        ],
+        antarcticaFeat,
+      );
+    const polarD = geoPath(polarProjection).digits(1)(antarcticaFeat);
+    if (polarD) {
+      polarInset = {
+        code: "AQ",
+        name: countries.AQ.name,
+        status: countries.AQ.status,
+        colorVar: countries.AQ.colorVar,
+        cx,
+        cy,
+        r,
+        clipR,
+        labelY: cy + r + 15,
+        d: polarD,
+      };
+    }
+  }
+
+  // Build minimalist country quick-index order (visited countries in preferred APAC order)
   const visitedList = Object.values(countries).filter(
     (c) => c.status === "visited",
-  );
-  const wishlistList = Object.values(countries).filter(
-    (c) => c.status === "wishlist",
   );
   const sortByPreferred = (a: CountryInfo, b: CountryInfo) => {
     const ia = COUNTRY_INDEX_ORDER.indexOf(a.code);
@@ -727,15 +864,14 @@ export function buildTravelMapData(
     if (ib !== -1) return 1;
     return 0;
   };
-  const countryIndex: CountryIndexItem[] = [
-    ...visitedList.sort(sortByPreferred),
-    ...wishlistList.sort(sortByPreferred),
-  ].map((c) => ({
-    code: c.code,
-    name: c.name,
-    status: c.status,
-    colorVar: c.colorVar,
-  }));
+  const countryIndex: CountryIndexItem[] = [...visitedList]
+    .sort(sortByPreferred)
+    .map((c) => ({
+      code: c.code,
+      name: c.name,
+      status: c.status,
+      colorVar: c.colorVar,
+    }));
 
   // 4. Project Singapore small-country marker
   let sgMarker: TravelMapData["sgMarker"] = null;
@@ -777,7 +913,7 @@ export function buildTravelMapData(
     }
   }
 
-  const cities: CityMarker[] = [...cityMap.entries()].map(([key, c], idx) => ({
+  const cities: CityMarker[] = [...cityMap.entries()].map(([_key, c], idx) => ({
     id: `city-${idx}`,
     name: c.name,
     countryCode: c.countryCode,
@@ -786,12 +922,28 @@ export function buildTravelMapData(
     y: c.y,
   }));
 
-  const visitedCount = Object.values(countries).filter(
-    (c) => c.status === "visited",
-  ).length;
-  const wishlistCount = Object.values(countries).filter(
-    (c) => c.status === "wishlist",
-  ).length;
+  const visitedCount = visitedList.length;
+  const scheduledCount = scheduledEntries.length;
+  const openWishlistCount = openWishlistEntries.length;
+  const wishlistCount = scheduledCount + openWishlistCount;
+  const totalDestinations = visitedCount + wishlistCount;
+  const visitedPercent =
+    totalDestinations > 0
+      ? Math.round((visitedCount / totalDestinations) * 100)
+      : 0;
+  const visitedBarPct =
+    totalDestinations > 0
+      ? Number(((visitedCount / totalDestinations) * 100).toFixed(2))
+      : 0;
+  const scheduledBarPct =
+    totalDestinations > 0
+      ? Number(((scheduledCount / totalDestinations) * 100).toFixed(2))
+      : 0;
+  const scheduledLegendLabel =
+    scheduledSlotsAsc.length === 1 && scheduledSlotsAsc[0][0] !== "计划"
+      ? `${scheduledSlotsAsc[0][0]} 计划`
+      : "计划";
+
   const firstTimelineNode = timeline[0];
   const lastVisitedNode = visitedTimeline[visitedTimeline.length - 1];
   const timelineStart = lastVisitedNode
@@ -810,16 +962,26 @@ export function buildTravelMapData(
     stats: {
       countryCount: visitedCount,
       placeCount: uniquePlaceKeys.size,
+      scheduledCount,
+      openWishlistCount,
       wishlistCount,
+      totalDestinations,
+      visitedPercent,
+      visitedBarPct,
+      scheduledBarPct,
+      scheduledLegendLabel,
       yearMin: yearsDesc[yearsDesc.length - 1] ?? null,
       yearMax: yearsDesc[0] ?? null,
       timelineStart,
       timelineEnd,
       hasWishlist: wishlistCount > 0,
+      hasScheduled: scheduledCount > 0,
     },
     paths,
     hitTargets,
     countryIndex,
+    wishlistGroups,
+    polarInset,
     sgMarker,
     cities,
     countries,

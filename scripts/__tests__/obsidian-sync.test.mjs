@@ -703,3 +703,122 @@ test("含 EXIF/XMP 或超 500KB 的 WebP/JPEG 同步自动脱敏剥离元数据�
   assert.equal(convertedSrcs.length, 3);
   assert.ok(second.events.every((e) => e.startsWith("跳过 ")));
 });
+
+test("pages/travel.md 同步 12 国心愿清单（含 status/region/无 year 与 AQ 南极）并保持幂等", (t) => {
+  const { write, run, dest } = fixture(t);
+  const travelDoc = [
+    "---",
+    "publish: true",
+    'title: "我的足迹"',
+    "trips:",
+    "  - year: 2026",
+    '    countryCode: "NZ"',
+    '    country: "新西兰"',
+    "    places:",
+    '      - name: "皇后镇"',
+    "        coords: [168.6626, -45.0312]",
+    "wishlist:",
+    '  - status: "scheduled"',
+    '    region: "欧洲"',
+    "    year: 2027",
+    '    month: "2027.10"',
+    '    countryCode: "CH"',
+    '    country: "瑞士"',
+    '    note: "2027年10月计划行程"',
+    '  - status: "scheduled"',
+    '    region: "欧洲"',
+    "    year: 2027",
+    '    month: "2027.10"',
+    '    countryCode: "FR"',
+    '    country: "法国"',
+    '    note: "2027年10月计划行程"',
+    '  - status: "wishlist"',
+    '    region: "欧洲"',
+    '    countryCode: "DE"',
+    '    country: "德国"',
+    '    note: "心愿目的地"',
+    '  - status: "wishlist"',
+    '    region: "欧洲"',
+    '    countryCode: "FI"',
+    '    country: "芬兰"',
+    '    note: "心愿目的地"',
+    '  - status: "wishlist"',
+    '    region: "欧洲"',
+    '    countryCode: "NO"',
+    '    country: "挪威"',
+    '    note: "心愿目的地"',
+    '  - status: "wishlist"',
+    '    region: "欧洲"',
+    '    countryCode: "IS"',
+    '    country: "冰岛"',
+    '    note: "心愿目的地"',
+    '  - status: "wishlist"',
+    '    region: "北美"',
+    '    countryCode: "US"',
+    '    country: "美国"',
+    '    note: "心愿目的地"',
+    '  - status: "wishlist"',
+    '    region: "北美"',
+    '    countryCode: "CA"',
+    '    country: "加拿大"',
+    '    note: "心愿目的地"',
+    '  - status: "wishlist"',
+    '    region: "亚太"',
+    '    countryCode: "VN"',
+    '    country: "越南"',
+    '    note: "心愿目的地"',
+    '  - status: "wishlist"',
+    '    region: "亚太"',
+    '    countryCode: "MY"',
+    '    country: "马来西亚"',
+    '    note: "心愿目的地"',
+    '  - status: "wishlist"',
+    '    region: "亚太"',
+    '    countryCode: "AU"',
+    '    country: "澳大利亚"',
+    '    note: "心愿目的地"',
+    '  - status: "wishlist"',
+    '    region: "极地"',
+    '    countryCode: "AQ"',
+    '    country: "南极"',
+    '    note: "心愿目的地"',
+    "---",
+    "12 国心愿清单测试。",
+  ].join("\n");
+
+  write("pages/travel.md", travelDoc);
+  const res = run(false);
+  assert.deepEqual(res.errors, []);
+
+  const synced = fs.readFileSync(
+    dest + "/src/content/pages/travel.md",
+    "utf8",
+  );
+  for (const code of [
+    "CH",
+    "FR",
+    "DE",
+    "FI",
+    "NO",
+    "IS",
+    "US",
+    "CA",
+    "VN",
+    "MY",
+    "AU",
+    "AQ",
+  ]) {
+    assert.match(synced, new RegExp(`countryCode:\\s*"?${code}"?`));
+  }
+  assert.match(synced, /status:\s*"?scheduled"?/);
+  assert.match(synced, /status:\s*"?wishlist"?/);
+  assert.match(synced, /region:\s*"?极地"?/);
+  assert.match(synced, /country:\s*"?南极"?/);
+  assert.equal((synced.match(/status:\s*"?scheduled"?/g) || []).length, 2);
+  assert.equal((synced.match(/status:\s*"?wishlist"?/g) || []).length, 10);
+
+  // Second run is 100% idempotent
+  const dry = run(true);
+  assert.deepEqual(dry.errors, []);
+  assert.ok(dry.events.every((e) => e.startsWith("跳过 ")));
+});

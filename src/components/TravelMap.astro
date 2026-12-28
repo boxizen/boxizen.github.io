@@ -12,6 +12,8 @@ const {
   paths,
   hitTargets,
   countryIndex,
+  wishlistGroups,
+  polarInset,
   sgMarker,
   cities,
   countries,
@@ -19,9 +21,14 @@ const {
 } = data;
 
 const defaultPaths = paths.filter((p) => p.status === "default");
-const interactivePaths = paths.filter((p) => p.status !== "default");
-const visitedIndex = countryIndex.filter((c) => c.status === "visited");
-const wishlistIndex = countryIndex.filter((c) => c.status === "wishlist");
+const openWishlistPaths = paths.filter((p) => p.status === "wishlist");
+const scheduledPaths = paths.filter((p) => p.status === "scheduled");
+const visitedPaths = paths.filter((p) => p.status === "visited");
+const interactivePaths = [
+  ...openWishlistPaths,
+  ...scheduledPaths,
+  ...visitedPaths,
+];
 
 const startSpan =
   stats.timelineStart || (stats.yearMin ? String(stats.yearMin) : "");
@@ -42,46 +49,115 @@ const yearSpanAsc =
 const allCardSummary = `${stats.countryCount} 个国家`;
 
 const defaultSummaryMain = `全部 · ${stats.countryCount} 个国家 · ${stats.placeCount} 处地点${
-  stats.wishlistCount > 0 ? ` · ${stats.wishlistCount} 处计划` : ""
+  stats.scheduledCount > 0 ? ` · ${stats.scheduledCount} 处计划` : ""
 }${yearSpanAsc ? `（${yearSpanAsc}）` : ""}`;
 const defaultSummaryHint = "点击地图、国家索引或时间轴锁定查看具体城市";
+
+const wishlistDefaultMain = `心愿清单 · ${stats.wishlistCount} 处目的地`;
+const wishlistDefaultSub =
+  stats.scheduledCount > 0 && stats.openWishlistCount > 0
+    ? `（${stats.scheduledCount} 处已排期 · ${stats.openWishlistCount} 处待启程）`
+    : stats.scheduledCount > 0
+      ? `（${stats.scheduledCount} 处已排期）`
+      : `（${stats.openWishlistCount} 处待启程）`;
+const wishlistDefaultHint = "点击地名或地图高亮对应区域";
+
+const progressAriaLabel = `足迹进度：${stats.countryCount} / ${stats.totalDestinations} 目的地已达（${stats.visitedPercent}%${
+  stats.scheduledCount > 0 ? `，含 ${stats.scheduledCount} 处已排期` : ""
+}）`;
+
+const polarAriaLabel = polarInset
+  ? polarInset.status === "visited"
+    ? `${polarInset.name} · 已去足迹`
+    : polarInset.status === "scheduled"
+      ? `${polarInset.name} · 计划行程`
+      : `${polarInset.name} · 心愿清单`
+  : "";
 
 const clientPayload = JSON.stringify({
   stats,
   yearSpan: yearSpanReverse,
   defaultSummaryMain,
   defaultSummaryHint,
+  wishlistDefaultMain,
+  wishlistDefaultSub,
+  wishlistDefaultHint,
   countries,
   timeline,
 }).replace(/</g, "\\u003c");
 ---
 
 <div class="fp-wrap" id="fp-root">
-  <!-- Minimalist Stats, Legend & World/APAC View Switch Eyebrow -->
+  <!-- Minimalist Stats + 2px Dual-Segment Progress Bar, 3-Dot Legend & World/APAC Switch -->
   <div class="fp-eyebrow">
-    <p class="fp-stats">
-      <span class="fp-stat-num">{stats.countryCount}</span> 个国家
-      <span class="fp-stat-sep" aria-hidden="true">·</span>
-      <span class="fp-stat-num">{stats.placeCount}</span> 处地点
-      {
-        stats.wishlistCount > 0 && (
-          <>
-            <span class="fp-stat-sep" aria-hidden="true">·</span>
-            <span class="fp-stat-num">{stats.wishlistCount}</span> 处计划
-          </>
-        )
-      }
-    </p>
+    {
+      stats.hasWishlist ? (
+        <div class="fp-stat-block">
+          <div class="fp-stat-nums">
+            <span class="fp-stat-big">
+              {stats.countryCount} / {stats.totalDestinations}
+            </span>
+            <span class="fp-stat-sub">目的地已达</span>
+            <span class="fp-stat-pct">
+              {`· ${stats.visitedPercent}%${stats.scheduledCount > 0 ? `（含 ${stats.scheduledCount} 处已排期）` : ""}`}
+            </span>
+          </div>
+          <div
+            class="fp-prog-track"
+            role="progressbar"
+            aria-valuemin="0"
+            aria-valuemax={stats.totalDestinations}
+            aria-valuenow={stats.countryCount}
+            aria-label={progressAriaLabel}
+          >
+            <span
+              class="fp-prog-vis"
+              style={`width: ${stats.visitedBarPct}%`}
+            />
+            {stats.scheduledCount > 0 && (
+              <span
+                class="fp-prog-plan"
+                style={`width: ${stats.scheduledBarPct}%`}
+              />
+            )}
+          </div>
+        </div>
+      ) : (
+        <p class="fp-stats">
+          <span class="fp-stat-num">{stats.countryCount}</span> 个国家
+          <span class="fp-stat-sep" aria-hidden="true">
+            ·
+          </span>
+          <span class="fp-stat-num">{stats.placeCount}</span> 处地点
+        </p>
+      )
+    }
+
     <div class="fp-eyebrow-right">
       <div class="fp-legend" aria-label="地图图例">
         <span class="fp-legend-item">
-          <span class="fp-legend-dot is-visited" aria-hidden="true"></span>去过
+          <span class="fp-legend-dot is-visited" aria-hidden="true"></span>
+          {stats.hasWishlist ? `已去 ${stats.countryCount}` : "去过"}
         </span>
         {
-          stats.hasWishlist && (
+          stats.scheduledCount > 0 && (
             <span class="fp-legend-item">
-              <span class="fp-legend-dot is-wishlist" aria-hidden="true" />
-              计划
+              <span
+                class="fp-legend-dot is-scheduled"
+                aria-hidden="true"
+              />
+              {stats.scheduledLegendLabel} {stats.scheduledCount}
+            </span>
+          )
+        }
+        {
+          stats.openWishlistCount > 0 && (
+            <span class="fp-legend-item">
+              <span
+                class="fp-legend-dot is-wishlist"
+                aria-hidden="true"
+              />
+              心愿 {stats.openWishlistCount}
             </span>
           )
         }
@@ -110,7 +186,7 @@ const clientPayload = JSON.stringify({
     </div>
   </div>
 
-  <!-- Build-Time Static Natural Earth Vector World Map -->
+  <!-- Build-Time Static Natural Earth Vector World Map (Zero Runtime Map Libraries) -->
   <div class="fp-map-stage" id="fp-map-stage">
     <div class="fp-map-clip">
       <svg
@@ -118,8 +194,22 @@ const clientPayload = JSON.stringify({
         id="fp-map-svg"
         viewBox={`0 0 ${viewBox.width} ${viewBox.height}`}
         role="img"
-        aria-label={`世界足迹地图：已点亮 ${stats.countryCount} 个国家、${stats.placeCount} 处地点${stats.wishlistCount > 0 ? `，另有 ${stats.wishlistCount} 处计划` : ""}`}
+        aria-label={`世界足迹与心愿清单地图：已去 ${stats.countryCount} 个国家、${stats.placeCount} 处地点${stats.wishlistCount > 0 ? `，另有 ${stats.wishlistCount} 处心愿目的地` : ""}`}
       >
+        {
+          polarInset && (
+            <defs>
+              <clipPath id="fp-polar-clip">
+                <circle
+                  cx={polarInset.cx}
+                  cy={polarInset.cy}
+                  r={polarInset.clipR}
+                />
+              </clipPath>
+            </defs>
+          )
+        }
+
         <g class="map-land-layer" aria-hidden="true">
           {
             defaultPaths.map((p) => (
@@ -135,7 +225,9 @@ const clientPayload = JSON.stringify({
               const aria = info
                 ? info.status === "visited"
                   ? `${info.name}，去过 ${info.tripCount} 次，按回车查看足迹地点`
-                  : `${info.name}，${info.wishlistMonth || info.wishlistYear || ""} 计划前往`
+                  : info.status === "scheduled"
+                    ? `${info.name}，${info.wishlistMonth || info.wishlistYear || ""} 计划前往`
+                    : `${info.name} · ${info.region || "心愿清单"}`
                 : p.name;
               return (
                 <path
@@ -183,7 +275,9 @@ const clientPayload = JSON.stringify({
               aria-label={`新加坡，${
                 countries.SG.status === "visited"
                   ? `去过 ${countries.SG.tripCount} 次，按回车查看足迹地点`
-                  : "计划前往"
+                  : countries.SG.status === "scheduled"
+                    ? "计划前往"
+                    : "心愿清单"
               }`}
               aria-pressed="false"
             >
@@ -192,6 +286,12 @@ const clientPayload = JSON.stringify({
                 cx={sgMarker.x}
                 cy={sgMarker.y}
                 r="18"
+              />
+              <circle
+                class="sg-halo"
+                cx={sgMarker.x}
+                cy={sgMarker.y}
+                r="6.5"
               />
               <circle
                 class="sg-ring"
@@ -224,6 +324,51 @@ const clientPayload = JSON.stringify({
             ))
           }
         </g>
+
+        <!-- Bottom-Left South Pole Azimuthal Circular Inset for Antarctica (AQ / 010) -->
+        {
+          polarInset && (
+            <g
+              class={`polar-inset is-${polarInset.status}`}
+              data-country={polarInset.code}
+              style={`--country-fill: ${polarInset.colorVar}`}
+              tabindex="0"
+              role="button"
+              aria-label={polarAriaLabel}
+              aria-pressed="false"
+            >
+              <circle
+                class="polar-bg"
+                cx={polarInset.cx}
+                cy={polarInset.cy}
+                r={polarInset.r}
+              />
+              <g clip-path="url(#fp-polar-clip)">
+                <path class="polar-land" d={polarInset.d} />
+              </g>
+              <circle
+                class="polar-ring"
+                cx={polarInset.cx}
+                cy={polarInset.cy}
+                r={polarInset.r}
+              />
+              <circle
+                class="polar-ring-active"
+                cx={polarInset.cx}
+                cy={polarInset.cy}
+                r={polarInset.r}
+              />
+              <text
+                class="polar-label"
+                x={polarInset.cx}
+                y={polarInset.labelY}
+                text-anchor="middle"
+              >
+                {polarInset.name}
+              </text>
+            </g>
+          )
+        }
       </svg>
     </div>
 
@@ -237,157 +382,251 @@ const clientPayload = JSON.stringify({
     </div>
   </div>
 
-  <!-- Minimalist Country Quick-Index Bar Immediately Below Map -->
-  <div
-    class="fp-country-index"
-    id="fp-country-index"
-    role="group"
-    aria-label="已点亮国家快捷索引"
-  >
-    <button
-      type="button"
-      class="fp-cidx-btn is-all is-selected"
-      data-country="all"
-      aria-pressed="true"
-    >
-      全部
-    </button>
-    {
-      visitedIndex.map((c) => (
-        <>
-          <span class="fp-cidx-sep" aria-hidden="true">
-            ·
-          </span>
+  <!-- Borderless Sub-Tabs: Visited vs Wishlist (Hidden Gracefully When Wishlist Is Empty) -->
+  {
+    stats.hasWishlist && (
+      <div class="fp-sub-tabs">
+        <div
+          class="fp-sub-tab-list"
+          role="tablist"
+          aria-label="已去足迹与心愿清单切换"
+        >
           <button
             type="button"
-            class="fp-cidx-btn"
-            data-country={c.code}
-            aria-pressed="false"
+            class="fp-sub-tab is-active"
+            id="fp-tab-visited"
+            role="tab"
+            aria-selected="true"
+            aria-controls="fp-pane-visited"
+            tabindex="0"
+            data-tab="visited"
           >
-            <span
-              class="fp-cidx-dot"
-              style={`--country-fill: ${c.colorVar}`}
-              aria-hidden="true"
-            />
-            <span>{c.name}</span>
+            已去足迹<span class="fp-sub-count">{stats.countryCount}</span>
           </button>
-        </>
-      ))
-    }
-    {
-      wishlistIndex.length > 0 && (
-        <>
-          <span class="fp-cidx-divider" aria-hidden="true" />
-          {wishlistIndex.map((c, idx) => (
-            <>
-              {idx > 0 && (
-                <span class="fp-cidx-sep" aria-hidden="true">
-                  ·
-                </span>
-              )}
-              <button
-                type="button"
-                class="fp-cidx-btn is-planned"
-                data-country={c.code}
-                aria-pressed="false"
-              >
-                <span
-                  class="fp-cidx-dot"
-                  style={`--country-fill: ${c.colorVar}`}
-                  aria-hidden="true"
-                />
-                <span>{c.name}</span>
-              </button>
-            </>
-          ))}
-        </>
-      )
-    }
-  </div>
+          <button
+            type="button"
+            class="fp-sub-tab"
+            id="fp-tab-wishlist"
+            role="tab"
+            aria-selected="false"
+            aria-controls="fp-pane-wishlist"
+            tabindex="-1"
+            data-tab="wishlist"
+          >
+            心愿清单<span class="fp-sub-count">{stats.wishlistCount}</span>
+          </button>
+        </div>
+      </div>
+    )
+  }
 
-  <!-- Compact 2-Line Horizontal Scrollable Timeline (Physically Above Detail Readout: 0px Shift) -->
-  <div class="fp-timeline-wrap" id="fp-timeline-wrap">
-    <div class="fp-tl-head">
-      <span class="fp-tl-kicker">
-        TIMELINE{yearSpanReverse ? ` · ${yearSpanReverse}` : ""}
-      </span>
-      <span class="s-arrows fp-tl-arrows" id="fp-tl-arrows">
-        <button
-          type="button"
-          class="s-arrow"
-          id="fp-tl-prev"
-          aria-label="向左滚动时间轴">&lt;</button
-        >
-        <button
-          type="button"
-          class="s-arrow"
-          id="fp-tl-next"
-          aria-label="向右滚动时间轴">&gt;</button
-        >
-      </span>
-    </div>
-
-    <div class="fp-tl-viewport" id="fp-tl-viewport">
-      <div
-        class="fp-tl-track"
-        id="fp-tl-track"
-        role="group"
-        aria-label="旅行足迹年份时间轴"
+  <!-- Tab Panel 1: Visited Footprints (Default Active) -->
+  <div
+    class="fp-pane"
+    id="fp-pane-visited"
+    role={stats.hasWishlist ? "tabpanel" : undefined}
+    aria-labelledby={stats.hasWishlist ? "fp-tab-visited" : undefined}
+  >
+    <!-- Minimalist Country Quick-Index Bar -->
+    <div
+      class="fp-country-index"
+      id="fp-country-index"
+      role="group"
+      aria-label="已去国家快捷索引"
+    >
+      <button
+        type="button"
+        class="fp-cidx-btn is-all is-selected"
+        data-country="all"
+        aria-pressed="true"
       >
-        <button
-          type="button"
-          class="fp-tl-card is-all is-selected"
-          data-year="all"
-          aria-pressed="true"
-        >
-          <span class="fp-tl-top">
-            <span class="fp-tl-year">全部</span>
-            <span class="fp-tl-dot" aria-hidden="true"></span>
-          </span>
-          <span class="fp-tl-countries">{allCardSummary}</span>
-        </button>
-
-        {
-          timeline.map((item) => (
+        全部
+      </button>
+      {
+        countryIndex.map((c) => (
+          <>
+            <span class="fp-cidx-sep" aria-hidden="true">
+              ·
+            </span>
             <button
               type="button"
-              class:list={[
-                "fp-tl-card",
-                { "is-planned": item.status === "wishlist" },
-              ]}
-              data-year={item.key}
-              data-countries={item.countryCodes.join(",")}
+              class="fp-cidx-btn"
+              data-country={c.code}
               aria-pressed="false"
             >
-              <span class="fp-tl-top">
-                <span class="fp-tl-year">{item.label}</span>
-                <span class="fp-tl-dot" aria-hidden="true" />
-              </span>
-              <span class="fp-tl-countries">{item.countryNames}</span>
+              <span
+                class="fp-cidx-dot"
+                style={`--country-fill: ${c.colorVar}`}
+                aria-hidden="true"
+              />
+              <span>{c.name}</span>
             </button>
-          ))
-        }
+          </>
+        ))
+      }
+    </div>
+
+    <!-- Compact 2-Line Horizontal Scrollable Timeline (Physically Above Detail Readout: 0px Shift) -->
+    <div class="fp-timeline-wrap" id="fp-timeline-wrap">
+      <div class="fp-tl-head">
+        <span class="fp-tl-kicker">
+          TIMELINE{yearSpanReverse ? ` · ${yearSpanReverse}` : ""}
+        </span>
+        <span class="s-arrows fp-tl-arrows" id="fp-tl-arrows">
+          <button
+            type="button"
+            class="s-arrow"
+            id="fp-tl-prev"
+            aria-label="向左滚动时间轴">&lt;</button
+          >
+          <button
+            type="button"
+            class="s-arrow"
+            id="fp-tl-next"
+            aria-label="向右滚动时间轴">&gt;</button
+          >
+        </span>
       </div>
+
+      <div class="fp-tl-viewport" id="fp-tl-viewport">
+        <div
+          class="fp-tl-track"
+          id="fp-tl-track"
+          role="group"
+          aria-label="旅行足迹年份时间轴"
+        >
+          <button
+            type="button"
+            class="fp-tl-card is-all is-selected"
+            data-year="all"
+            aria-pressed="true"
+          >
+            <span class="fp-tl-top">
+              <span class="fp-tl-year">全部</span>
+              <span class="fp-tl-dot" aria-hidden="true"></span>
+            </span>
+            <span class="fp-tl-countries">{allCardSummary}</span>
+          </button>
+
+          {
+            timeline.map((item) => (
+              <button
+                type="button"
+                class:list={[
+                  "fp-tl-card",
+                  { "is-planned": item.status === "scheduled" },
+                ]}
+                data-year={item.key}
+                data-countries={item.countryCodes.join(",")}
+                aria-pressed="false"
+              >
+                <span class="fp-tl-top">
+                  <span class="fp-tl-year">{item.label}</span>
+                  <span class="fp-tl-dot" aria-hidden="true" />
+                </span>
+                <span class="fp-tl-countries">{item.countryNames}</span>
+              </button>
+            ))
+          }
+        </div>
+      </div>
+    </div>
+
+    <!-- Borderless Minimalist Detail Readout Below Timeline -->
+    <div class="fp-detail" id="fp-detail" aria-live="polite">
+      <div class="fp-detail-body" id="fp-detail-body">
+        <div class="fp-detail-summary">
+          <span class="fp-detail-summary-main">{defaultSummaryMain}</span>
+          <span class="fp-detail-summary-hint">{defaultSummaryHint}</span>
+        </div>
+      </div>
+      <button
+        type="button"
+        class="fp-reset-btn"
+        id="fp-reset-btn"
+        hidden
+      >
+        显示全部
+      </button>
     </div>
   </div>
 
-  <!-- Borderless Minimalist Detail Readout Below Timeline (Zero Upward Push, Stable min-height) -->
-  <div class="fp-detail" id="fp-detail" aria-live="polite">
-    <div class="fp-detail-body" id="fp-detail-body">
-      <div class="fp-detail-summary">
-        <span class="fp-detail-summary-main">{defaultSummaryMain}</span>
-        <span class="fp-detail-summary-hint">{defaultSummaryHint}</span>
+  <!-- Tab Panel 2: Strictly Symmetric Pure-Chinese 3-Column Swiss Wishlist -->
+  {
+    stats.hasWishlist && (
+      <div
+        class="fp-pane"
+        id="fp-pane-wishlist"
+        role="tabpanel"
+        aria-labelledby="fp-tab-wishlist"
+        hidden
+      >
+        <div class="fp-wish-list" id="fp-wish-list">
+          {wishlistGroups.map((group) => (
+            <div class="fp-wish-row">
+              <span
+                class:list={[
+                  "fp-wish-cat",
+                  { "is-scheduled": group.isScheduled },
+                ]}
+              >
+                {group.isScheduled && (
+                  <span
+                    class="fp-legend-dot is-scheduled"
+                    aria-hidden="true"
+                  />
+                )}
+                {group.label}
+              </span>
+              <span class="fp-wish-places">
+                {group.items.map((item, idx) => (
+                  <>
+                    {idx > 0 && (
+                      <span class="fp-wish-sep" aria-hidden="true">
+                        ·
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      class:list={[
+                        "fp-wish-btn",
+                        { "is-scheduled": item.status === "scheduled" },
+                      ]}
+                      data-country={item.code}
+                      aria-pressed="false"
+                    >
+                      {item.name}
+                    </button>
+                  </>
+                ))}
+              </span>
+              <span class="fp-wish-num">{group.countPadded}</span>
+            </div>
+          ))}
+        </div>
+
+        <div class="fp-wish-detail" id="fp-wish-detail" aria-live="polite">
+          <div class="fp-wish-detail-body" id="fp-wish-detail-body">
+            <span class="fp-wish-detail-strong">{wishlistDefaultMain}</span>
+            <span class="fp-wish-detail-sub">{wishlistDefaultSub}</span>
+          </div>
+          <div class="fp-wish-detail-side">
+            <span class="fp-wish-detail-hint" id="fp-wish-detail-hint">
+              {wishlistDefaultHint}
+            </span>
+            <button
+              type="button"
+              class="fp-reset-btn"
+              id="fp-wish-reset-btn"
+              hidden
+            >
+              显示全部
+            </button>
+          </div>
+        </div>
       </div>
-    </div>
-    <button
-      type="button"
-      class="fp-reset-btn"
-      id="fp-reset-btn"
-      hidden
-    >
-      显示全部
-    </button>
-  </div>
+    )
+  }
 </div>
 
 <script
@@ -410,6 +649,15 @@ const clientPayload = JSON.stringify({
     var nextBtn = document.getElementById("fp-tl-next");
     var arrowsWrap = document.getElementById("fp-tl-arrows");
     var countryIndexEl = document.getElementById("fp-country-index");
+    var tabButtons = Array.prototype.slice.call(
+      document.querySelectorAll("#fp-root .fp-sub-tab"),
+    );
+    var paneVisited = document.getElementById("fp-pane-visited");
+    var paneWishlist = document.getElementById("fp-pane-wishlist");
+    var wishListEl = document.getElementById("fp-wish-list");
+    var wishDetailBody = document.getElementById("fp-wish-detail-body");
+    var wishDetailHint = document.getElementById("fp-wish-detail-hint");
+    var wishResetBtn = document.getElementById("fp-wish-reset-btn");
     var viewButtons = Array.prototype.slice.call(
       document.querySelectorAll("#fp-root .fp-view-btn"),
     );
@@ -436,7 +684,7 @@ const clientPayload = JSON.stringify({
 
     var countryNodes = Array.prototype.slice.call(
       svg.querySelectorAll(
-        ".map-country[data-country], .sg-marker[data-country]",
+        ".map-country[data-country], .sg-marker[data-country], .polar-inset[data-country]",
       ),
     );
     var hitNodes = Array.prototype.slice.call(
@@ -453,7 +701,13 @@ const clientPayload = JSON.stringify({
           countryIndexEl.querySelectorAll(".fp-cidx-btn"),
         )
       : [];
+    var wishButtons = wishListEl
+      ? Array.prototype.slice.call(
+          wishListEl.querySelectorAll(".fp-wish-btn"),
+        )
+      : [];
 
+    var activeTab = "visited";
     var locked = { type: "all" };
     var hovered = null;
     var mapView = "world";
@@ -476,16 +730,14 @@ const clientPayload = JSON.stringify({
       var metaText =
         info.status === "visited"
           ? info.tripCount + " 次"
-          : info.wishlistMonth
-            ? info.wishlistMonth + " 计划"
-            : info.wishlistYear
-              ? info.wishlistYear + " 计划"
-              : "计划";
+          : info.status === "scheduled"
+            ? (info.wishlistMonth || info.wishlistYear || "") + " 计划"
+            : (info.region ? info.region + " · " : "") + "心愿清单";
       head.appendChild(
         createEl(
           "span",
           compact ? "fp-pop-count" : "fp-detail-meta",
-          metaText,
+          metaText.trim(),
         ),
       );
       container.appendChild(head);
@@ -531,7 +783,13 @@ const clientPayload = JSON.stringify({
           list.appendChild(createEl("div", "fp-pop-places", info.wishlistNote));
         } else {
           var planRow = createEl("div", "fp-detail-row");
-          planRow.appendChild(createEl("span", "fp-detail-key", "计划"));
+          planRow.appendChild(
+            createEl(
+              "span",
+              "fp-detail-key",
+              info.status === "scheduled" ? "计划" : info.region || "心愿",
+            ),
+          );
           planRow.appendChild(
             createEl("span", "fp-detail-val", info.wishlistNote),
           );
@@ -547,7 +805,7 @@ const clientPayload = JSON.stringify({
 
       var head = createEl("div", "fp-detail-head");
       var titleText =
-        yearItem.status === "wishlist"
+        yearItem.status === "scheduled"
           ? yearItem.label + " 计划"
           : String(yearItem.label);
       head.appendChild(createEl("span", "fp-detail-title", titleText));
@@ -584,6 +842,48 @@ const clientPayload = JSON.stringify({
         ),
       );
       detailBody.appendChild(wrap);
+    }
+
+    function renderWishlistDetail(info) {
+      if (!wishDetailBody) return;
+      wishDetailBody.textContent = "";
+      if (info && (info.status === "scheduled" || info.status === "wishlist")) {
+        wishDetailBody.appendChild(
+          createEl("span", "fp-wish-detail-strong", info.name),
+        );
+        var regionPart = info.region ? " · " + info.region : "";
+        var notePart = info.wishlistNote ? " · " + info.wishlistNote : "";
+        wishDetailBody.appendChild(
+          createEl("span", "fp-wish-detail-sub", regionPart + notePart),
+        );
+      } else {
+        wishDetailBody.appendChild(
+          createEl(
+            "span",
+            "fp-wish-detail-strong",
+            DATA.wishlistDefaultMain || "心愿清单",
+          ),
+        );
+        wishDetailBody.appendChild(
+          createEl("span", "fp-wish-detail-sub", DATA.wishlistDefaultSub || ""),
+        );
+      }
+
+      var isWishlistLocked =
+        activeTab === "wishlist" &&
+        locked.type === "country" &&
+        Boolean(
+          DATA.countries &&
+            DATA.countries[locked.code] &&
+            DATA.countries[locked.code].status !== "visited",
+        );
+
+      if (wishResetBtn) {
+        wishResetBtn.hidden = !isWishlistLocked;
+      }
+      if (wishDetailHint) {
+        wishDetailHint.hidden = isWishlistLocked;
+      }
     }
 
     function positionPopover(clientX, clientY, targetEl) {
@@ -653,7 +953,7 @@ const clientPayload = JSON.stringify({
       });
     }
 
-    // Smart view sync: if zoomed into APAC and user targets any non-APAC country (e.g. CH/FR), smoothly zoom back to World
+    // Smart view sync: if zoomed into APAC and user targets any non-APAC country (e.g. CH/FR/DE/US/AQ), smoothly zoom back to World
     function ensureVisibleForCodes(codes) {
       if (mapView !== "apac" || !codes || !codes.length) return;
       var needsWorld = codes.some(function (c) {
@@ -664,6 +964,59 @@ const clientPayload = JSON.stringify({
         setMapView("world");
       }
     }
+
+    function setActiveTab(nextTab, resetSelection) {
+      if (nextTab !== "visited" && nextTab !== "wishlist") return;
+      if (!paneWishlist && nextTab === "wishlist") return;
+      activeTab = nextTab;
+
+      tabButtons.forEach(function (btn) {
+        var isOn = btn.getAttribute("data-tab") === activeTab;
+        btn.classList.toggle("is-active", isOn);
+        btn.setAttribute("aria-selected", String(isOn));
+        btn.setAttribute("tabindex", isOn ? "0" : "-1");
+      });
+
+      if (paneVisited) paneVisited.hidden = activeTab !== "visited";
+      if (paneWishlist) paneWishlist.hidden = activeTab !== "wishlist";
+
+      if (resetSelection) {
+        locked = { type: "all" };
+        hovered = null;
+        hidePopover();
+        applyState();
+      }
+
+      if (activeTab === "visited" && window.requestAnimationFrame) {
+        window.requestAnimationFrame(updateScrollUI);
+      }
+    }
+
+    tabButtons.forEach(function (btn, idx) {
+      btn.addEventListener("click", function () {
+        var next = btn.getAttribute("data-tab");
+        if (next && next !== activeTab) {
+          setActiveTab(next, true);
+        }
+      });
+
+      btn.addEventListener("keydown", function (e) {
+        if (!tabButtons.length) return;
+        var nextIdx = -1;
+        if (e.key === "ArrowRight") nextIdx = (idx + 1) % tabButtons.length;
+        else if (e.key === "ArrowLeft")
+          nextIdx = (idx - 1 + tabButtons.length) % tabButtons.length;
+        else if (e.key === "Home") nextIdx = 0;
+        else if (e.key === "End") nextIdx = tabButtons.length - 1;
+        if (nextIdx !== -1) {
+          e.preventDefault();
+          var targetBtn = tabButtons[nextIdx];
+          var nextTab = targetBtn.getAttribute("data-tab");
+          if (nextTab) setActiveTab(nextTab, true);
+          targetBtn.focus();
+        }
+      });
+    });
 
     viewButtons.forEach(function (btn) {
       btn.addEventListener("click", function () {
@@ -700,7 +1053,8 @@ const clientPayload = JSON.stringify({
         var isActive = Boolean(code && activeCodes[code]);
         node.classList.toggle("is-active", isActive);
         var isLockedCountry =
-          locked.type === "country" && locked.code === code;
+          (locked.type === "country" && locked.code === code) ||
+          (locked.type === "year" && Boolean(code && activeCodes[code]));
         node.setAttribute("aria-pressed", String(isLockedCountry));
       });
 
@@ -743,20 +1097,37 @@ const clientPayload = JSON.stringify({
         card.setAttribute("aria-pressed", String(isSelected));
       });
 
-      if (active.type === "country") {
-        renderCountryContent(
-          detailBody,
-          DATA.countries && DATA.countries[active.code],
-          false,
-        );
-      } else if (active.type === "year") {
-        renderYearDetail(detailBody, timelineByKey[String(active.key)]);
-      } else {
-        renderDefaultDetail();
-      }
+      wishButtons.forEach(function (btn) {
+        var c = btn.getAttribute("data-country");
+        var isSelected = locked.type === "country" && locked.code === c;
+        var isMatch = Boolean(c && activeCodes[c]);
+        btn.classList.toggle("is-selected", isSelected);
+        btn.classList.toggle("is-match", !isSelected && isMatch);
+        btn.setAttribute("aria-pressed", String(isSelected));
+      });
 
-      if (resetBtn) {
-        resetBtn.hidden = locked.type === "all";
+      if (activeTab === "visited") {
+        if (active.type === "country") {
+          var cInfo = DATA.countries && DATA.countries[active.code];
+          if (cInfo && cInfo.status !== "wishlist") {
+            renderCountryContent(detailBody, cInfo, false);
+          } else {
+            renderDefaultDetail();
+          }
+        } else if (active.type === "year") {
+          renderYearDetail(detailBody, timelineByKey[String(active.key)]);
+        } else {
+          renderDefaultDetail();
+        }
+        if (resetBtn) {
+          resetBtn.hidden = locked.type === "all";
+        }
+      } else {
+        var wInfo =
+          active.type === "country" && DATA.countries
+            ? DATA.countries[active.code]
+            : null;
+        renderWishlistDetail(wInfo);
       }
     }
 
@@ -780,6 +1151,57 @@ const clientPayload = JSON.stringify({
       }
       hovered = null;
       applyState();
+    }
+
+    function handleMapCountryClick(code) {
+      var info = DATA.countries && DATA.countries[code];
+      if (!info) return;
+
+      if (info.status === "wishlist") {
+        if (activeTab !== "wishlist" && paneWishlist) {
+          setActiveTab("wishlist", false);
+          locked = { type: "country", code: code };
+          hovered = null;
+          ensureVisibleForCodes([code]);
+          applyState();
+          return;
+        }
+        toggleCountryLock(code);
+        return;
+      }
+
+      if (info.status === "scheduled") {
+        if (activeTab === "visited") {
+          var slotKey =
+            info.wishlistMonth ||
+            (info.wishlistYear ? String(info.wishlistYear) : "");
+          var yItem = slotKey ? timelineByKey[slotKey] : null;
+          if (yItem) {
+            if (locked.type === "year" && locked.key === slotKey) {
+              locked = { type: "all" };
+            } else {
+              locked = { type: "year", key: slotKey };
+              ensureVisibleForCodes(yItem.countryCodes || [code]);
+            }
+            hovered = null;
+            applyState();
+            return;
+          }
+        }
+        toggleCountryLock(code);
+        return;
+      }
+
+      // Visited country: auto-switch back to visited tab if currently viewing wishlist
+      if (activeTab !== "visited") {
+        setActiveTab("visited", false);
+        locked = { type: "country", code: code };
+        hovered = null;
+        ensureVisibleForCodes([code]);
+        applyState();
+        return;
+      }
+      toggleCountryLock(code);
     }
 
     function bindCountrySurface(node, code) {
@@ -809,11 +1231,11 @@ const clientPayload = JSON.stringify({
 
       node.addEventListener("click", function (e) {
         e.stopPropagation();
-        toggleCountryLock(code);
+        handleMapCountryClick(code);
       });
     }
 
-    // Bind country <path> and Singapore <g class="sg-marker"> events
+    // Bind country <path>, Singapore <g class="sg-marker">, and Antarctica <g class="polar-inset">
     countryNodes.forEach(function (node) {
       var code = node.getAttribute("data-country");
       if (!code) return;
@@ -822,7 +1244,7 @@ const clientPayload = JSON.stringify({
       node.addEventListener("keydown", function (e) {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          toggleCountryLock(code);
+          handleMapCountryClick(code);
         }
       });
     });
@@ -834,7 +1256,7 @@ const clientPayload = JSON.stringify({
       bindCountrySurface(node, code);
     });
 
-    // Bind minimalist country quick-index buttons
+    // Bind minimalist visited country quick-index buttons
     indexButtons.forEach(function (btn) {
       var code = btn.getAttribute("data-country");
       if (!code) return;
@@ -863,6 +1285,33 @@ const clientPayload = JSON.stringify({
       });
     });
 
+    // Bind symmetric 3-column wishlist destination buttons
+    wishButtons.forEach(function (btn) {
+      var code = btn.getAttribute("data-country");
+      if (!code) return;
+
+      btn.addEventListener("pointerenter", function (e) {
+        if (!canHover || e.pointerType === "touch") return;
+        if (locked.type !== "all") return;
+        hidePopover();
+        ensureVisibleForCodes([code]);
+        hovered = { type: "country", code: code };
+        applyState();
+      });
+
+      btn.addEventListener("pointerleave", function () {
+        if (hovered && hovered.type === "country" && hovered.code === code) {
+          hovered = null;
+          if (locked.type === "all") applyState();
+        }
+      });
+
+      btn.addEventListener("click", function () {
+        hidePopover();
+        toggleCountryLock(code);
+      });
+    });
+
     // Clicking empty map area unlocks if locked
     svg.addEventListener("click", function (e) {
       if (
@@ -876,6 +1325,9 @@ const clientPayload = JSON.stringify({
 
     if (resetBtn) {
       resetBtn.addEventListener("click", resetAll);
+    }
+    if (wishResetBtn) {
+      wishResetBtn.addEventListener("click", resetAll);
     }
 
     // Bind timeline card events

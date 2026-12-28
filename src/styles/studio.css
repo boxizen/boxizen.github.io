@@ -39,8 +39,13 @@
   --map-stroke: #f5f4f0;
   --map-visited: #6f7f5c;
   --map-visited-active: #4f5e3f;
-  --map-wishlist: #c27653;
-  --map-wishlist-active: #a45b3b;
+  --map-scheduled: #c87b58;
+  --map-wishlist: #dfcbb9;
+  --map-inset-bg: #f0eee8;
+  --map-ring: #c9c5bc;
+  --map-prog-vis: #5a7268;
+  --c-terra: #c87b58;
+  --c-terra-text: #994d2c;
   --map-dim-opacity: 0.28;
   --map-accent: #e89d1f;
   --map-accent-text: #9a5f06;
@@ -90,8 +95,13 @@ html.is-dark {
   --map-stroke: #0c0c0e;
   --map-visited: #7e9368;
   --map-visited-active: #9db485;
-  --map-wishlist: #d48662;
-  --map-wishlist-active: #e69d7b;
+  --map-scheduled: #c27451;
+  --map-wishlist: #3e3129;
+  --map-inset-bg: #111115;
+  --map-ring: #3c3c44;
+  --map-prog-vis: #4d6b60;
+  --c-terra: #c27451;
+  --c-terra-text: #e49e7d;
   --map-dim-opacity: 0.28;
   --map-accent: #e89d1f;
   --map-accent-text: #e89d1f;
@@ -1135,15 +1145,62 @@ html.is-dark .ct-brand-uc {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  align-items: center;
-  gap: 8px 16px;
+  align-items: flex-end;
+  gap: 8px 12px;
   margin-bottom: 12px;
 }
 .fp-eyebrow-right {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 16px;
+  gap: 8px 10px;
+}
+.fp-stat-block {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+.fp-stat-nums {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  font-variant-numeric: tabular-nums;
+}
+.fp-stat-big {
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--c-ink);
+}
+.fp-stat-sub {
+  font-size: 12px;
+  color: var(--c-fp-muted);
+}
+.fp-stat-pct {
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 11px;
+  color: var(--c-fp-muted);
+}
+.fp-prog-track {
+  width: 196px;
+  max-width: 100%;
+  height: 2px;
+  background: var(--c-line);
+  display: flex;
+  overflow: hidden;
+}
+.fp-prog-vis {
+  height: 100%;
+  background: var(--map-prog-vis);
+  flex: none;
+}
+.fp-prog-plan {
+  height: 100%;
+  background: var(--c-terra);
+  flex: none;
 }
 .fp-stats {
   margin: 0;
@@ -1163,15 +1220,18 @@ html.is-dark .ct-brand-uc {
 }
 .fp-legend {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-  font-size: 12px;
+  gap: 6px 10px;
+  font-size: 11.5px;
   color: var(--c-fp-muted);
+  font-variant-numeric: tabular-nums;
 }
 .fp-legend-item {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  white-space: nowrap;
 }
 .fp-legend-dot {
   width: 7px;
@@ -1181,18 +1241,22 @@ html.is-dark .ct-brand-uc {
   flex: none;
 }
 .fp-legend-dot.is-visited {
-  background: var(--map-c-jp);
+  background: var(--map-prog-vis);
+}
+.fp-legend-dot.is-scheduled {
+  background: var(--c-terra);
 }
 .fp-legend-dot.is-wishlist {
   background: var(--map-wishlist);
+  border: 1px solid var(--map-ring);
 }
 
 /* Minimalist Borderless World / APAC View Switch (Mirrors Top Light/Dark Aesthetic) */
 .fp-view-switch {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding-left: 12px;
+  gap: 5px;
+  padding-left: 10px;
   border-left: 1px solid var(--c-line);
 }
 .fp-view-btn {
@@ -1268,31 +1332,45 @@ html.is-dark .ct-brand-uc {
 .map-country {
   fill: var(--map-land);
   stroke: var(--map-stroke);
-  stroke-width: 1.1;
+  stroke-width: 0.75;
   stroke-linejoin: round;
   vector-effect: non-scaling-stroke;
 }
 .map-country.is-visited {
   fill: var(--country-fill, var(--map-visited));
+  stroke-width: 0.85;
   cursor: pointer;
-  transition: opacity 0.24s var(--ease-studio);
+  transition: opacity 0.22s var(--ease-studio);
+}
+.map-country.is-scheduled {
+  fill: var(--map-scheduled);
+  stroke-width: 0.85;
+  cursor: pointer;
+  transition: opacity 0.22s var(--ease-studio);
 }
 .map-country.is-wishlist {
   fill: var(--map-wishlist);
+  stroke-width: 0.75;
   cursor: pointer;
-  transition: opacity 0.24s var(--ease-studio);
+  transition: opacity 0.22s var(--ease-studio);
+}
+@media (hover: hover) and (pointer: fine) {
+  .fp-map-svg:not(.has-focus) .map-country.is-visited:hover,
+  .fp-map-svg:not(.has-focus) .map-country.is-scheduled:hover,
+  .fp-map-svg:not(.has-focus) .map-country.is-wishlist:hover {
+    opacity: 0.82;
+  }
 }
 .fp-map-svg.has-focus .map-country.is-visited:not(.is-active),
+.fp-map-svg.has-focus .map-country.is-scheduled:not(.is-active),
 .fp-map-svg.has-focus .map-country.is-wishlist:not(.is-active),
-.fp-map-svg.has-focus .sg-marker:not(.is-active) {
+.fp-map-svg.has-focus .sg-marker:not(.is-active),
+.fp-map-svg.has-focus .polar-inset:not(.is-active) {
   opacity: var(--map-dim-opacity);
 }
-.map-country.is-visited.is-active {
-  fill: var(--country-fill, var(--map-visited));
-  opacity: 1;
-}
+.map-country.is-visited.is-active,
+.map-country.is-scheduled.is-active,
 .map-country.is-wishlist.is-active {
-  fill: var(--map-wishlist-active);
   opacity: 1;
 }
 .map-hit {
@@ -1308,11 +1386,16 @@ html.is-dark .ct-brand-uc {
 /* Singapore Small-Country Warm-Amber Marker (Always Topmost) */
 .sg-marker {
   cursor: pointer;
-  transition: opacity 0.24s var(--ease-studio);
+  transition: opacity 0.22s var(--ease-studio);
 }
 .sg-hit {
   fill: transparent;
   cursor: pointer;
+}
+.sg-halo {
+  fill: var(--map-c-sg);
+  opacity: 0.22;
+  pointer-events: none;
 }
 .sg-ring {
   fill: none;
@@ -1320,31 +1403,30 @@ html.is-dark .ct-brand-uc {
   stroke-width: 1;
   opacity: 0.34;
   pointer-events: none;
+  transition: opacity 0.22s var(--ease-studio);
 }
 .sg-dot {
   fill: var(--map-c-sg);
   stroke: var(--map-stroke);
-  stroke-width: 1.2;
+  stroke-width: 1.1;
   pointer-events: none;
 }
-.sg-marker.is-wishlist .sg-dot {
+.sg-marker.is-scheduled .sg-dot,
+.sg-marker.is-scheduled .sg-halo {
+  fill: var(--map-scheduled);
+}
+.sg-marker.is-scheduled .sg-ring {
+  stroke: var(--map-scheduled);
+}
+.sg-marker.is-wishlist .sg-dot,
+.sg-marker.is-wishlist .sg-halo {
   fill: var(--map-wishlist);
 }
 .sg-marker.is-wishlist .sg-ring {
   stroke: var(--map-wishlist);
 }
-.sg-marker.is-active .sg-dot {
-  fill: var(--map-c-sg);
-}
 .sg-marker.is-active .sg-ring {
-  stroke: var(--map-c-sg);
-  opacity: 0.72;
-}
-.sg-marker.is-wishlist.is-active .sg-dot {
-  fill: var(--map-wishlist-active);
-}
-.sg-marker.is-wishlist.is-active .sg-ring {
-  stroke: var(--map-wishlist-active);
+  opacity: 0.78;
 }
 .fp-map-svg .sg-marker:focus-visible {
   outline: none;
@@ -1354,6 +1436,254 @@ html.is-dark .ct-brand-uc {
   stroke: var(--c-focus-ring);
   stroke-width: 1.8;
   opacity: 1;
+}
+
+/* Bottom-Left South Pole Azimuthal Circular Inset (Antarctica AQ / 010) */
+.polar-inset {
+  cursor: pointer;
+  opacity: 1;
+  transition: opacity 0.24s var(--ease-studio);
+}
+.fp-map-svg.is-apac .polar-inset {
+  opacity: 0;
+  pointer-events: none;
+}
+.polar-bg {
+  fill: var(--map-inset-bg);
+}
+.polar-land {
+  fill: var(--country-fill, var(--map-wishlist));
+  stroke: none;
+}
+.polar-ring {
+  fill: none;
+  stroke: var(--map-ring);
+  stroke-width: 0.95;
+  vector-effect: non-scaling-stroke;
+}
+.polar-ring-active {
+  fill: none;
+  stroke: var(--map-accent);
+  stroke-width: 1.4;
+  vector-effect: non-scaling-stroke;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s var(--ease-studio);
+}
+.polar-inset.is-active .polar-ring-active {
+  opacity: 1;
+}
+.polar-label {
+  font-family: var(--font-sans);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  fill: var(--c-fp-muted);
+  pointer-events: none;
+}
+.fp-map-svg .polar-inset:focus-visible {
+  outline: none;
+  stroke: none;
+}
+.fp-map-svg .polar-inset:focus-visible .polar-ring {
+  stroke: var(--c-focus-ring);
+  stroke-width: 1.8;
+}
+
+/* Borderless Sub-Tabs Below Map: Visited 7 <-> Wishlist 12 */
+.fp-sub-tabs {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  border-bottom: 1px solid var(--c-line);
+  margin: 4px 0 12px;
+}
+.fp-sub-tab-list {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+}
+.fp-sub-tab {
+  position: relative;
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 6px 0 9px;
+  margin-bottom: -1px;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--c-fp-muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.fp-sub-tab::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1.5px;
+  background: var(--map-accent);
+  opacity: 0;
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  transition:
+    transform 0.22s var(--ease-studio),
+    opacity 0.18s var(--ease-studio);
+}
+.fp-sub-tab:hover {
+  color: var(--c-ink);
+}
+.fp-sub-tab.is-active {
+  color: var(--c-ink);
+  font-weight: 600;
+}
+.fp-sub-tab.is-active::after {
+  opacity: 1;
+  transform: scaleX(1);
+}
+.fp-sub-count {
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--c-fp-muted);
+  margin-left: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.fp-pane[hidden] {
+  display: none;
+}
+
+/* Strictly Symmetric Pure-Chinese 3-Column Swiss Wishlist */
+.fp-wish-list {
+  display: flex;
+  flex-direction: column;
+}
+.fp-wish-row {
+  display: grid;
+  grid-template-columns: 116px minmax(0, 1fr) 28px;
+  gap: 14px;
+  align-items: baseline;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--c-line);
+  font-size: 13px;
+}
+.fp-wish-row:last-child {
+  border-bottom: none;
+}
+.fp-wish-cat {
+  font-size: 12px;
+  color: var(--c-fp-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.fp-wish-cat.is-scheduled {
+  color: var(--c-terra-text);
+  font-weight: 600;
+}
+.fp-wish-places {
+  color: var(--c-ink);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 7px;
+}
+.fp-wish-btn {
+  position: relative;
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 3px 0;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--c-ink);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.fp-wish-btn::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1.5px;
+  background: var(--map-accent);
+  opacity: 0;
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  transition:
+    transform 0.2s var(--ease-studio),
+    opacity 0.18s var(--ease-studio);
+}
+@media (hover: hover) and (pointer: fine) {
+  .fp-wish-btn:hover::after {
+    opacity: 0.45;
+    transform: scaleX(1);
+  }
+}
+.fp-wish-btn.is-match::after {
+  opacity: 0.6;
+  transform: scaleX(1);
+}
+.fp-wish-btn.is-selected {
+  font-weight: 600;
+}
+.fp-wish-btn.is-selected::after {
+  opacity: 1;
+  transform: scaleX(1);
+}
+.fp-wish-sep {
+  color: var(--c-fp-muted);
+  user-select: none;
+}
+.fp-wish-num {
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 11.5px;
+  color: var(--c-fp-muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.fp-wish-detail {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  margin-top: 8px;
+  padding: 12px 0 4px;
+  border-top: 1px solid var(--c-line);
+  min-height: 52px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--c-fp-muted);
+}
+.fp-wish-detail-body {
+  min-width: 0;
+}
+.fp-wish-detail-strong {
+  color: var(--c-ink);
+  font-weight: 600;
+}
+.fp-wish-detail-sub {
+  color: var(--c-fp-muted);
+}
+.fp-wish-detail-side {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+.fp-wish-detail-hint {
+  color: var(--c-fp-muted);
+  white-space: nowrap;
+}
+.fp-wish-detail-hint[hidden] {
+  display: none;
 }
 
 /* Minimalist Country Quick-Index Row (Zero Pills, 6px Morandi Dots, >= 36px Touch Height) */
@@ -1433,7 +1763,7 @@ html.is-dark .ct-brand-uc {
   flex: none;
 }
 .fp-cidx-btn.is-planned::after {
-  background: var(--map-wishlist);
+  background: var(--map-scheduled);
 }
 
 /* City Micro-Coordinate Dots (GPU transform & opacity only) */
@@ -1555,7 +1885,7 @@ html.is-dark .fp-popover {
   padding: 14px 0 4px;
   border-top: 1px solid var(--c-line);
   background: transparent;
-  min-height: 76px;
+  min-height: 124px;
 }
 .fp-detail-body {
   flex: 1;
@@ -1784,7 +2114,7 @@ html.is-dark .fp-popover {
   background: var(--map-c-jp);
 }
 .fp-tl-card.is-planned::after {
-  background: var(--map-wishlist);
+  background: var(--map-scheduled);
 }
 .fp-tl-card.is-selected {
   border-color: var(--c-line-strong);
@@ -1818,7 +2148,7 @@ html.is-dark .fp-popover {
   flex: none;
 }
 .fp-tl-card.is-planned .fp-tl-dot {
-  background: var(--map-wishlist);
+  background: var(--map-scheduled);
 }
 .fp-tl-countries {
   font-size: 13px;
@@ -3413,10 +3743,27 @@ html.is-dark .lb-img {
     padding: 8px 4px;
     font-size: 12.5px;
   }
+  .fp-sub-tab {
+    min-height: 38px;
+    padding: 8px 0 9px;
+  }
+  .fp-wish-btn {
+    min-height: 32px;
+    padding: 4px 2px;
+    display: inline-flex;
+    align-items: center;
+  }
+  .fp-wish-detail {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    min-height: 78px;
+  }
   .fp-detail {
     flex-direction: column;
     align-items: stretch;
     gap: 10px;
+    min-height: 164px;
   }
   .fp-reset-btn {
     align-self: flex-start;
@@ -3518,6 +3865,20 @@ html.is-dark .lb-img {
   }
 }
 
+@media (max-width: 480px) {
+  .fp-wish-row {
+    grid-template-columns: 96px minmax(0, 1fr) 24px;
+    gap: 10px;
+    font-size: 12.5px;
+  }
+  .fp-wish-btn {
+    font-size: 12.5px;
+  }
+  .fp-wish-detail-hint {
+    white-space: normal;
+  }
+}
+
 /* =====================================================================
    Reduced Motion (Immediate Visibility, Zero Decorative Motion)
    ===================================================================== */
@@ -3566,9 +3927,14 @@ html.is-dark .lb-img {
   .ct-tl-arrows,
   .fp-map-svg,
   .fp-view-btn::after,
+  .fp-sub-tab::after,
+  .fp-wish-btn::after,
   .fp-cidx-btn::after,
   .map-country,
   .sg-marker,
+  .sg-ring,
+  .polar-inset,
+  .polar-ring-active,
   .city-pin,
   .fp-popover,
   .fp-tl-card::after,

@@ -238,16 +238,70 @@ trips:
               - 174.7633
               - -36.8485
 wishlist:
-  - year: 2027
+  - status: scheduled
+    region: 欧洲
+    year: 2027
     month: "2027.10"
     countryCode: CH
     country: 瑞士
     note: 2027年10月计划行程
-  - year: 2027
+  - status: scheduled
+    region: 欧洲
+    year: 2027
     month: "2027.10"
     countryCode: FR
     country: 法国
     note: 2027年10月计划行程
+  - status: wishlist
+    region: 欧洲
+    countryCode: DE
+    country: 德国
+    note: 心愿目的地
+  - status: wishlist
+    region: 欧洲
+    countryCode: FI
+    country: 芬兰
+    note: 心愿目的地
+  - status: wishlist
+    region: 欧洲
+    countryCode: NO
+    country: 挪威
+    note: 心愿目的地
+  - status: wishlist
+    region: 欧洲
+    countryCode: IS
+    country: 冰岛
+    note: 心愿目的地
+  - status: wishlist
+    region: 北美
+    countryCode: US
+    country: 美国
+    note: 心愿目的地
+  - status: wishlist
+    region: 北美
+    countryCode: CA
+    country: 加拿大
+    note: 心愿目的地
+  - status: wishlist
+    region: 亚太
+    countryCode: VN
+    country: 越南
+    note: 心愿目的地
+  - status: wishlist
+    region: 亚太
+    countryCode: MY
+    country: 马来西亚
+    note: 心愿目的地
+  - status: wishlist
+    region: 亚太
+    countryCode: AU
+    country: 澳大利亚
+    note: 心愿目的地
+  - status: wishlist
+    region: 极地
+    countryCode: AQ
+    country: 南极
+    note: 心愿目的地
 ---
 
-用一张世界地图和一条横向时间轴，记录去过的地方。以后每走过一座新城市，在 Obsidian 的 `pages/travel.md` 中新增一行并执行 `pnpm sync`，地图即可自动点亮。
+用一张世界地图、一条横向时间轴与一份国家心愿清单，记录去过与想去的地方。以后每走过一座新城市或新增心愿目的地，在 Obsidian 的 `pages/travel.md` 中编辑 `trips` / `wishlist` 并执行 `pnpm sync`，地图、进度条与心愿清单即可自动同步更新。
