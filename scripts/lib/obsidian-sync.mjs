@@ -12,10 +12,14 @@ const slugPattern = /^[\p{L}\p{N}_-]+$/u;
 const ALLOWED_MEDIA_EXT =
   /^\.(webp|png|jpe?g|gif|avif|svg|heic|heif|mp4|webm|mp3|m4a)$/i;
 const HEIC_IMAGE_EXT = /^\.(heic|heif)$/i;
+const SANITIZABLE_IMAGE_EXT = /^\.(webp|jpe?g)$/i;
 const AUTO_OPTIMIZE_VIDEO_EXT = /^\.mp4$/i;
 const LARGE_MEDIA_BYTES = 1024 * 1024; // 1 MB threshold for streaming hash + size/mtime fast skip
 const VIDEO_OPTIMIZE_PRESET_VERSION = "web-opt-v1";
 const HEIC_OPTIMIZE_PRESET_VERSION = "heic-webp-1600-q84-v2";
+const IMAGE_SANITIZE_PRESET_VERSION = "img-webp-1600-q84-v2";
+export const DEFAULT_AUTO_OPTIMIZE_IMAGE_THRESHOLD_BYTES = 500 * 1024;
+const IMAGE_OUTPUT_SOFT_CAP_BYTES = 460 * 1024;
 export const DEFAULT_AUTO_OPTIMIZE_VIDEO_THRESHOLD_BYTES = 38 * 1024 * 1024;
 export const DEFAULT_MAX_SYNCED_ASSET_BYTES = 48 * 1024 * 1024;
 const DEFAULT_VIDEO_OPTIMIZE_TARGET_CAP_BYTES = 45 * 1024 * 1024;
@@ -204,11 +208,79 @@ function runVideoOptimizer(srcPath, dstPath, capBytes) {
   );
 }
 
+const MARKER_EXIF_CHUNK = Buffer.from("EXIF");
+const MARKER_XMP_CHUNK = Buffer.from("XMP ");
+const MARKER_JPEG_EXIF = Buffer.from("Exif\0\0");
+const MARKER_XMP_NS = Buffer.from("http://ns.adobe.com/xap/1.0/");
+
+export function hasExifOrXmpMetadata(filePath, ext = path.extname(filePath)) {
+  const lowerExt = String(ext || "").toLowerCase();
+  if (!SANITIZABLE_IMAGE_EXT.test(lowerExt)) return false;
+  const buf = fs.readFileSync(filePath);
+  if (lowerExt === ".webp") {
+    if (
+      buf.length >= 12 &&
+      buf.subarray(0, 4).toString("ascii") === "RIFF" &&
+      buf.subarray(8, 12).toString("ascii") === "WEBP"
+    ) {
+      let off = 12;
+      while (off + 8 <= buf.length) {
+        const fourcc = buf.subarray(off, off + 4).toString("ascii");
+        if (fourcc === "EXIF" || fourcc === "XMP ") return true;
+        const chunkSize = buf.readUInt32LE(off + 4);
+        const next = off + 8 + chunkSize + (chunkSize % 2);
+        if (next <= off || next > buf.length) {
+          return (
+            buf.includes(MARKER_EXIF_CHUNK) || buf.includes(MARKER_XMP_CHUNK)
+          );
+        }
+        off = next;
+      }
+      return false;
+    }
+    return buf.includes(MARKER_EXIF_CHUNK) || buf.includes(MARKER_XMP_CHUNK);
+  }
+  // JPEG (.jpg / .jpeg)
+  if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xd8) {
+    let off = 2;
+    while (off + 4 <= buf.length) {
+      if (buf[off] !== 0xff) break;
+      while (off < buf.length && buf[off] === 0xff) off++;
+      if (off >= buf.length) break;
+      const marker = buf[off++];
+      if (marker === 0xd9 || marker === 0xda) break; // EOI / SOS
+      if (marker >= 0xd0 && marker <= 0xd7) continue; // RST
+      if (off + 2 > buf.length) break;
+      const segLen = buf.readUInt16BE(off);
+      if (segLen < 2 || off + segLen > buf.length) break;
+      if (marker === 0xe1) {
+        const seg = buf.subarray(off + 2, off + segLen);
+        if (
+          seg.includes(MARKER_JPEG_EXIF) ||
+          seg.includes(MARKER_XMP_NS) ||
+          seg.includes(MARKER_EXIF_CHUNK) ||
+          seg.includes(MARKER_XMP_CHUNK)
+        ) {
+          return true;
+        }
+      }
+      off += segLen;
+    }
+    return false;
+  }
+  return (
+    buf.includes(MARKER_JPEG_EXIF) ||
+    buf.includes(MARKER_XMP_NS) ||
+    buf.includes(MARKER_EXIF_CHUNK) ||
+    buf.includes(MARKER_XMP_CHUNK)
+  );
+}
+
 function runHeicToWebpConverter(srcPath, dstPath) {
   if (process.platform !== "darwin") {
-    throw Error("非 macOS 环境无法自动转换 HEIC 图片");
+    throw Error("非 macOS 环境无法自动转换与脱敏图片");
   }
-  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "boxi-heic-"));
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "boxi-img-"));
   const tmpJpg = path.join(workDir, "converted.jpg");
   try {
     execFileSync(
@@ -221,6 +293,13 @@ function runHeicToWebpConverter(srcPath, dstPath) {
       ["-q", "84", "-metadata", "none", tmpJpg, "-o", dstPath],
       { stdio: ["ignore", "pipe", "pipe"] },
     );
+    if (fs.statSync(dstPath).size > IMAGE_OUTPUT_SOFT_CAP_BYTES) {
+      execFileSync(
+        "cwebp",
+        ["-q", "76", "-m", "6", "-metadata", "none", tmpJpg, "-o", dstPath],
+        { stdio: ["ignore", "pipe", "pipe"] },
+      );
+    }
   } finally {
     fs.rmSync(workDir, { recursive: true, force: true });
   }
@@ -231,11 +310,14 @@ export function sync({
   dest,
   dry = false,
   blockedTerms,
+  autoOptimizeImageThresholdBytes = DEFAULT_AUTO_OPTIMIZE_IMAGE_THRESHOLD_BYTES,
   autoOptimizeVideoThresholdBytes = DEFAULT_AUTO_OPTIMIZE_VIDEO_THRESHOLD_BYTES,
   maxSyncedAssetBytes = DEFAULT_MAX_SYNCED_ASSET_BYTES,
   optimizeVideo = runVideoOptimizer,
   convertHeic = runHeicToWebpConverter,
+  convertImage,
 }) {
+  const imageConverter = convertImage ?? convertHeic;
   if (fs.lstatSync(source).isSymbolicLink()) throw Error("源根不能是符号链接");
   const root = fs.realpathSync(source),
     out = fs.realpathSync(dest);
@@ -280,24 +362,31 @@ export function sync({
               throw Error("非法附件");
             const stat = fs.statSync(file);
             const ext = path.extname(file).toLowerCase();
-            const needsHeicConvert = HEIC_IMAGE_EXT.test(ext);
+            const isHeic = HEIC_IMAGE_EXT.test(ext);
+            const needsRasterSanitize =
+              SANITIZABLE_IMAGE_EXT.test(ext) &&
+              (stat.size > autoOptimizeImageThresholdBytes ||
+                hasExifOrXmpMetadata(realFile, ext));
+            const needsImageConvert = isHeic || needsRasterSanitize;
             const needsVideoOptimize =
               AUTO_OPTIMIZE_VIDEO_EXT.test(ext) &&
               stat.size > autoOptimizeVideoThresholdBytes;
             if (
               !needsVideoOptimize &&
-              !needsHeicConvert &&
+              !needsImageConvert &&
               stat.size > maxSyncedAssetBytes
             ) {
               throw Error(
                 `附件超过体积上限（${formatMiB(stat.size)} > ${formatMiB(maxSyncedAssetBytes)}）：${rel}`,
               );
             }
-            const presetSalt = needsHeicConvert
+            const presetSalt = isHeic
               ? HEIC_OPTIMIZE_PRESET_VERSION
-              : needsVideoOptimize
-                ? VIDEO_OPTIMIZE_PRESET_VERSION
-                : "";
+              : needsRasterSanitize
+                ? IMAGE_SANITIZE_PRESET_VERSION
+                : needsVideoOptimize
+                  ? VIDEO_OPTIMIZE_PRESET_VERSION
+                  : "";
             const cacheKey = realFile + (presetSalt ? "::" + presetSalt : "");
             let digest = mediaHashCache.get(cacheKey);
             if (!digest) {
@@ -308,7 +397,7 @@ export function sync({
               ).slice(0, 20);
               mediaHashCache.set(cacheKey, digest);
             }
-            const outExt = needsHeicConvert ? ".webp" : ext;
+            const outExt = needsImageConvert ? ".webp" : ext;
             const url = "/blog-assets/" + digest + outExt;
             assets.set("public" + url, {
               kind: "media",
@@ -318,7 +407,8 @@ export function sync({
               atime: stat.atime,
               mtime: stat.mtime,
               mtimeMs: stat.mtimeMs,
-              needsHeicConvert,
+              isHeic,
+              needsImageConvert,
               needsVideoOptimize,
             });
             return url;
@@ -400,7 +490,7 @@ export function sync({
       events.push((exists ? "更新 " : "新增 ") + key);
       changes.push({ key, file, value });
     } else if (value && value.kind === "media") {
-      if (value.needsHeicConvert) {
+      if (value.needsImageConvert) {
         if (exists) {
           const dstStat = fs.statSync(file);
           if (dstStat.size > 0 && dstStat.size <= maxSyncedAssetBytes) {
@@ -408,20 +498,23 @@ export function sync({
             continue;
           }
         }
+        const actionLabel = value.isHeic
+          ? "HEIC→WebP 脱敏转换"
+          : "图片→WebP 脱敏轻量化";
         if (dry) {
           events.push(
             (exists ? "更新 " : "新增 ") +
               key +
-              `（需自动 HEIC→WebP 脱敏转换，源 ${formatMiB(value.size)}）`,
+              `（需自动 ${actionLabel}，源 ${formatMiB(value.size)}）`,
           );
           continue;
         }
         events.push(
           (exists ? "更新 " : "新增 ") +
             key +
-            `（自动 HEIC→WebP 脱敏转换，源 ${formatMiB(value.size)}）`,
+            `（自动 ${actionLabel}，源 ${formatMiB(value.size)}）`,
         );
-        changes.push({ key, file, value, heicConvert: true });
+        changes.push({ key, file, value, imageConvert: true });
       } else if (value.needsVideoOptimize) {
         if (exists) {
           const dstStat = fs.statSync(file);
@@ -470,12 +563,12 @@ export function sync({
   const stagedOptimized = [];
   if (!dry && errors.length === 0) {
     for (const change of changes) {
-      if (change.heicConvert) {
+      if (change.imageConvert) {
         fs.mkdirSync(path.dirname(change.file), { recursive: true });
         const tmp = change.file + ".tmp.webp";
         try {
           if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
-          convertHeic(change.value.srcPath, tmp);
+          imageConverter(change.value.srcPath, tmp);
           const outStat = fs.statSync(tmp);
           if (outStat.size <= 0 || outStat.size > maxSyncedAssetBytes) {
             throw Error(
@@ -490,7 +583,14 @@ export function sync({
               fs.unlinkSync(tmp);
             } catch {}
           }
-          fail(change.key, Error("HEIC 转 WebP 失败：" + e.message));
+          fail(
+            change.key,
+            Error(
+              (change.value.isHeic ? "HEIC" : "图片") +
+                " 转 WebP 失败：" +
+                e.message,
+            ),
+          );
         }
         continue;
       }

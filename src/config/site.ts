@@ -32,6 +32,7 @@ export interface ArchivePhoto {
   title: string;
   code: string;
   desc: string;
+  position?: string;
   href?: string;
 }
 

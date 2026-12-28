@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreImage
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -17,38 +18,63 @@ guard let source = CGImageSourceCreateWithURL(srcURL as CFURL, nil) else {
     exit(1)
 }
 
-let thumbOptions: [CFString: Any] = [
-    kCGImageSourceCreateThumbnailFromImageAlways: true,
-    kCGImageSourceCreateThumbnailWithTransform: true,
-    kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
-    kCGImageSourceShouldCacheImmediately: true,
-]
-
-guard let orientedImage = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOptions as CFDictionary) else {
-    fputs("Failed to decode & orient image: \(srcURL.path)\n", stderr)
+guard let rawImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+    fputs("Failed to decode image: \(srcURL.path)\n", stderr)
     exit(1)
 }
 
-// Bake into sRGB so stripping ICC/EXIF metadata in cwebp preserves accurate color across browsers.
-let width = orientedImage.width
-let height = orientedImage.height
-var finalImage = orientedImage
-if let srgb = CGColorSpace(name: CGColorSpace.sRGB),
-   let ctx = CGContext(
-       data: nil,
-       width: width,
-       height: height,
-       bitsPerComponent: 8,
-       bytesPerRow: 0,
-       space: srgb,
-       bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
-   )
+// Read EXIF/XMP orientation explicitly because macOS ImageIO's CreateThumbnailWithTransform
+// ignores WebP XMP tiff:Orientation on some images (e.g. Orientation=6 stays sideways).
+var orientation: Int32 = 1
+if let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+   let rawOrient = props[kCGImagePropertyOrientation] as? NSNumber
 {
-    ctx.interpolationQuality = .high
-    ctx.draw(orientedImage, in: CGRect(x: 0, y: 0, width: width, height: height))
-    if let rendered = ctx.makeImage() {
-        finalImage = rendered
+    orientation = rawOrient.int32Value
+} else if let meta = CGImageSourceCopyMetadataAtIndex(source, 0, nil),
+          let xmpOrient = CGImageMetadataCopyStringValueWithPath(meta, nil, "tiff:Orientation" as CFString) as String?,
+          let parsed = Int32(xmpOrient.trimmingCharacters(in: .whitespacesAndNewlines))
+{
+    orientation = parsed
+}
+if orientation < 1 || orientation > 8 {
+    orientation = 1
+}
+
+let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
+var ciImage = CIImage(cgImage: rawImage)
+if orientation != 1 {
+    ciImage = ciImage.oriented(forExifOrientation: orientation)
+}
+
+let orientedExtent = ciImage.extent
+let maxDim = max(orientedExtent.width, orientedExtent.height)
+if maxDim > CGFloat(maxPixelSize) {
+    let scale = CGFloat(maxPixelSize) / maxDim
+    if let lanczos = CIFilter(name: "CILanczosScaleTransform") {
+        lanczos.setValue(ciImage, forKey: kCIInputImageKey)
+        lanczos.setValue(scale, forKey: kCIInputScaleKey)
+        lanczos.setValue(1.0, forKey: kCIInputAspectRatioKey)
+        if let scaled = lanczos.outputImage {
+            ciImage = scaled
+        }
     }
+}
+
+let ciContext = CIContext(options: [
+    .workingColorSpace: srgb,
+    .outputColorSpace: srgb,
+])
+
+let renderRect = CGRect(
+    x: ciImage.extent.origin.x.rounded(.down),
+    y: ciImage.extent.origin.y.rounded(.down),
+    width: max(1, ciImage.extent.width.rounded()),
+    height: max(1, ciImage.extent.height.rounded())
+)
+
+guard let finalImage = ciContext.createCGImage(ciImage, from: renderRect, format: .RGBA8, colorSpace: srgb) else {
+    fputs("Failed to render oriented sRGB image: \(srcURL.path)\n", stderr)
+    exit(1)
 }
 
 guard let dest = CGImageDestinationCreateWithURL(

@@ -1,5 +1,6 @@
 import { defineCollection, z } from "astro:content";
 import { glob } from "astro/loaders";
+import { OBJECT_POSITION_RE } from "./lib/object-position";
 
 const s = z.string(),
   b = z.boolean(),
@@ -10,6 +11,14 @@ const s = z.string(),
   featured = b.optional(),
   period = z.union([s, z.number()]).transform(String).optional();
 const url = s.regex(/^(?:$|https?:\/\/|mailto:)/);
+const objectPosition = s
+  .trim()
+  .refine(
+    (v) => v === "" || OBJECT_POSITION_RE.test(v),
+    "position 仅允许安全的 CSS object-position 关键字、百分比或像素值",
+  )
+  .transform((v) => (v === "" ? undefined : v.replace(/\s+/g, " ")))
+  .optional();
 
 const article = {
   title,
@@ -71,6 +80,7 @@ const heroSlideItem = z.object({
   image: s.min(1),
   caption: s.optional().default(""),
   alt: s.optional().default(""),
+  position: objectPosition,
 });
 
 const galleryPhotoItem = z.object({
@@ -79,6 +89,7 @@ const galleryPhotoItem = z.object({
   meta: s.optional().default(""),
   alt: s.optional().default(""),
   desc: s.optional().default(""),
+  position: objectPosition,
 });
 
 const workCategoryItem = z.object({

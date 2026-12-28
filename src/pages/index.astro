@@ -9,6 +9,7 @@ import IndexRows, { type IndexRowItem } from "../components/IndexRows.astro";
 import TravelMap from "../components/TravelMap.astro";
 import FilmLightbox from "../components/FilmLightbox.astro";
 import { buildTravelMapData } from "../lib/travel-map";
+import { sanitizeObjectPosition } from "../lib/object-position";
 import {
   PREVIEW_ALL,
   SHOW_WRITING_EMPTY_STATE,
@@ -94,6 +95,7 @@ const configuredGalleryPhotos: ArchivePhoto[] = (gallery?.photos ?? []).map(
       title: photo.caption || "",
       code: photo.meta || `${String(idx + 1).padStart(2, "0")} / GALLERY`,
       desc: photo.desc || photo.alt || "",
+      position: sanitizeObjectPosition(photo.position),
       href: previewTrip
         ? `/trips/${encodeURIComponent(previewTrip.path)}/`
         : undefined,
@@ -208,8 +210,10 @@ const archivePhotos: ArchivePhoto[] =
                     <div class="plate-img-wrap">
                       <div class="plate-hover-zoom">
                         <img
+                          class="plate-img"
                           src={photo.src}
                           alt={photo.alt}
+                          style={`object-position: ${sanitizeObjectPosition(photo.position)};`}
                           loading="eager"
                           decoding="async"
                         />

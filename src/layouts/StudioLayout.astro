@@ -881,7 +881,11 @@ const commandIndex = await buildCommandIndex();
           } else if (e.key === "Escape") {
             closeCmd();
             closeLightbox();
-          } else if (lbBackdrop && lbBackdrop.classList.contains("open")) {
+          } else if (
+            lbBackdrop &&
+            lbBackdrop.classList.contains("open") &&
+            activePhotos.length > 1
+          ) {
             if (e.key === "ArrowLeft") openLightbox(photoIdx - 1);
             else if (e.key === "ArrowRight") openLightbox(photoIdx + 1);
           }

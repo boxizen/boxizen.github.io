@@ -1,10 +1,12 @@
 ---
 import { SITE } from "../config/site";
+import { sanitizeObjectPosition } from "../lib/object-position";
 
 export interface HeroSlideProp {
   image: string;
   caption?: string;
   alt?: string;
+  position?: string;
 }
 
 export interface Props {
@@ -83,6 +85,7 @@ const showSlideArrows = slides.length > 1;
               src={slide.image}
               alt={slide.alt || slide.caption || ""}
               data-caption={slide.caption || ""}
+              style={`object-position: ${sanitizeObjectPosition(slide.position)};`}
               loading="eager"
               decoding="async"
             />

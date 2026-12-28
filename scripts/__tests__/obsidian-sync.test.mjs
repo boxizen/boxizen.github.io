@@ -592,3 +592,114 @@ test("HEIC/HEIF 图片自动转换为脱敏 WebP、重写引用路径、支持�
   assert.equal(convertCalls, 2);
   assert.ok(second.events.some((e) => e.includes("已命中 WebP 转换缓存")));
 });
+
+test("含 EXIF/XMP 或超 500KB 的 WebP/JPEG 同步自动脱敏剥离元数据且不改源文件", (t) => {
+  const { write, source, run, dest } = fixture(t);
+
+  function buildMockWebp(chunks) {
+    const parts = [];
+    for (const [fourcc, payload] of chunks) {
+      const body = Buffer.from(payload);
+      const header = Buffer.alloc(8);
+      header.write(fourcc, 0, 4, "ascii");
+      header.writeUInt32LE(body.length, 4);
+      parts.push(header, body);
+      if (body.length % 2 === 1) parts.push(Buffer.from([0]));
+    }
+    const content = Buffer.concat(parts);
+    const riff = Buffer.alloc(12);
+    riff.write("RIFF", 0, 4, "ascii");
+    riff.writeUInt32LE(content.length + 4, 4);
+    riff.write("WEBP", 8, 4, "ascii");
+    return Buffer.concat([riff, content]);
+  }
+
+  const exifWebp = buildMockWebp([
+    ["VP8 ", "img-payload"],
+    ["EXIF", "GPS-SECRET-COORDS"],
+  ]);
+  const xmpWebp = buildMockWebp([
+    ["VP8 ", "img-payload-2"],
+    ["XMP ", "<x:xmpmeta>camera-meta</x:xmpmeta>"],
+  ]);
+  const cleanWebp = buildMockWebp([["VP8 ", "clean-small-webp"]]);
+  const largeCleanWebp = buildMockWebp([["VP8 ", "a".repeat(520 * 1024)]]);
+
+  write("assets/hero/with-exif.webp", exifWebp);
+  write("assets/gallery/with-xmp.webp", xmpWebp);
+  write("assets/gallery/clean-small.webp", cleanWebp);
+  write("assets/gallery/large-clean.webp", largeCleanWebp);
+
+  write(
+    "pages/home.md",
+    [
+      "---",
+      "publish: true",
+      'title: "首页配置"',
+      "heroSlides:",
+      '  - image: "../assets/hero/with-exif.webp"',
+      '    caption: "01 / SOUTH ISLAND"',
+      '    position: "center 65%"',
+      "---",
+    ].join("\n"),
+  );
+  write(
+    "pages/gallery.md",
+    [
+      "---",
+      "publish: true",
+      'title: "影像画册"',
+      "photos:",
+      '  - image: "../assets/gallery/with-xmp.webp"',
+      '    caption: "带 XMP 的图"',
+      '  - image: "../assets/gallery/clean-small.webp"',
+      '    caption: "干净小图"',
+      '  - image: "../assets/gallery/large-clean.webp"',
+      '    caption: "超 500KB 干净图"',
+      "---",
+    ].join("\n"),
+  );
+
+  const convertedSrcs = [];
+  const cleanOutput = buildMockWebp([["VP8 ", "sanitized-0-exif-webp"]]);
+  const mockSanitize = (srcPath, dstPath) => {
+    convertedSrcs.push(srcPath);
+    fs.writeFileSync(dstPath, cleanOutput);
+  };
+
+  // 1. Dry-run detects all 3 needing sanitization without invoking converter or writing disk
+  const dryRes = run(true, { convertImage: mockSanitize });
+  assert.deepEqual(dryRes.errors, []);
+  assert.equal(convertedSrcs.length, 0);
+  assert.equal(
+    dryRes.events.filter((e) => e.includes("需自动 图片→WebP 脱敏轻量化"))
+      .length,
+    3,
+  );
+  assert.deepEqual(fs.readdirSync(dest), []);
+
+  // 2. Real sync sanitizes the 3 images (EXIF, XMP, >500KB), copies clean-small directly, preserves position
+  const first = run(false, { convertImage: mockSanitize });
+  assert.deepEqual(first.errors, []);
+  assert.equal(convertedSrcs.length, 3);
+  assert.ok(convertedSrcs.every((p) => !p.endsWith("clean-small.webp")));
+
+  const homeOut = fs.readFileSync(dest + "/src/content/pages/home.md", "utf8");
+  assert.match(homeOut, /position:\s*center 65%/);
+  const heroMatch = homeOut.match(/\/blog-assets\/[a-f0-9]{20}\.webp/);
+  assert.ok(heroMatch);
+  const syncedHeroBuf = fs.readFileSync(dest + "/public" + heroMatch[0]);
+  assert.ok(!syncedHeroBuf.includes(Buffer.from("EXIF")));
+  assert.ok(!syncedHeroBuf.includes(Buffer.from("GPS-SECRET-COORDS")));
+
+  // Original Obsidian source file must remain 100% unmodified
+  assert.ok(
+    fs.readFileSync(source + "/assets/hero/with-exif.webp").equals(exifWebp),
+  );
+
+  // 3. Second run hits WebP cache and skips all files with 0 extra conversions
+  const second = run(false, { convertImage: mockSanitize });
+  assert.deepEqual(second.errors, []);
+  assert.equal(convertedSrcs.length, 3);
+  assert.ok(second.events.every((e) => e.startsWith("跳过 ")));
+});
