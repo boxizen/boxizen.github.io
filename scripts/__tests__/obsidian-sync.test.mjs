@@ -907,3 +907,80 @@ test("pages/team.md 同步 6 机器人组织架构配置并受敏感词门禁保
     synced,
   );
 });
+
+test("pages/team.md 同步含 recentItems 的脱敏近期事项列表并受敏感词门禁保护", (t) => {
+  const { write, run, dest } = fixture(t);
+  const terms = "MockSecretItem";
+  const teamWithItems = [
+    "---",
+    "publish: true",
+    'title: "AI 团队"',
+    "enabled: true",
+    "defaultExpanded: false",
+    "staleAfterMinutes: 30",
+    'liveStatusUrl: ""',
+    'recentUpdate: "AI 团队点阵状态架构已上线"',
+    'updatedAt: "2026-12-28T20:45:00+08:00"',
+    "recentItems:",
+    '  - date: "12.28"',
+    '    title: "AI 团队 7×7 点阵状态架构"',
+    '    status: "done"',
+    '    statusLabel: "已上线"',
+    '    roles: ["cto", "ux", "dev", "qa"]',
+    '  - date: "12.28"',
+    '    title: "世界足迹与 12 国心愿地图"',
+    '    status: "done"',
+    '    statusLabel: "已上线"',
+    '    roles: ["cto", "ux", "dev", "qa"]',
+    '  - date: "12.28"',
+    '    title: "独立域名与海内外访问加速"',
+    '    status: "waiting"',
+    '    statusLabel: "审核中"',
+    '    roles: ["cto", "arch"]',
+    "lead:",
+    '  id: "cto"',
+    '  nickname: "Kino"',
+    '  role: "总控统筹"',
+    '  avatar: "kino"',
+    '  status: "working"',
+    '  activity: "节奏统筹"',
+    "members:",
+    '  - id: "ux"',
+    '    nickname: "Milo"',
+    '    role: "体验设计"',
+    '    avatar: "milo"',
+    '    status: "working"',
+    '    activity: "交互细节打磨中"',
+    "---",
+    "AI 团队近期事项同步测试。",
+  ].join("\n");
+
+  write("pages/team.md", teamWithItems);
+  const res = run(false, { blockedTerms: terms });
+  assert.deepEqual(res.errors, []);
+
+  const synced = fs.readFileSync(dest + "/src/content/pages/team.md", "utf8");
+  assert.match(synced, /recentItems:/);
+  assert.match(synced, /AI 团队 7×7 点阵状态架构/);
+  assert.match(synced, /世界足迹与 12 国心愿地图/);
+  assert.match(synced, /独立域名与海内外访问加速/);
+  assert.match(synced, /statusLabel:\s*"?审核中"?/);
+
+  // Idempotent dry-run
+  const dry = run(true, { blockedTerms: terms });
+  assert.deepEqual(dry.errors, []);
+  assert.ok(dry.events.every((e) => e.startsWith("跳过 ")));
+
+  // Blocked term inside recentItems title fails closed
+  write(
+    "pages/team.md",
+    teamWithItems.replace("独立域名与海内外访问加速", "含 MockSecretItem 的事项"),
+  );
+  const blocked = run(false, { blockedTerms: terms });
+  assert.equal(blocked.errors.length, 1);
+  assert.ok(blocked.errors[0].includes("命中敏感屏蔽词"));
+  assert.equal(
+    fs.readFileSync(dest + "/src/content/pages/team.md", "utf8"),
+    synced,
+  );
+});

@@ -5,8 +5,34 @@ enabled: true
 defaultExpanded: false
 staleAfterMinutes: 30
 liveStatusUrl: ""
-recentUpdate: 交互与视觉体验打磨
-updatedAt: 2026-12-28T19:00:00+08:00
+recentUpdate: AI 团队点阵状态架构已上线
+updatedAt: 2026-12-28T20:45:00+08:00
+recentItems:
+  - date: "12.28"
+    title: AI 团队 7×7 点阵状态架构
+    status: done
+    statusLabel: 已上线
+    roles:
+      - cto
+      - ux
+      - dev
+      - qa
+  - date: "12.28"
+    title: 世界足迹与 12 国心愿地图
+    status: done
+    statusLabel: 已上线
+    roles:
+      - cto
+      - ux
+      - dev
+      - qa
+  - date: "12.28"
+    title: 独立域名与海内外访问加速
+    status: waiting
+    statusLabel: 审核中
+    roles:
+      - cto
+      - arch
 lead:
   id: cto
   nickname: Kino

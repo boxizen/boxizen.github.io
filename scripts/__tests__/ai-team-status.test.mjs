@@ -7,8 +7,10 @@ import {
   assertSanitizedJson,
   buildSanitizedSnapshot,
   computeSnapshotFingerprint,
+  extractRecentItems,
   pushSnapshotToGist,
   runStatusSync,
+  sanitizePublicItemTitle,
   shouldPushGist,
   validateGistId,
 } from "../lib/ai-team-status.mjs";
@@ -17,6 +19,7 @@ import {
   isAllowedLiveResponseUrl,
   isAllowedLiveStatusUrl,
   pickMiniTrioAvatars,
+  sanitizeRecentItems,
 } from "../../src/lib/ai-team-logic.mjs";
 
 const NOW = Date.parse("2026-12-28T19:10:00+08:00");
@@ -277,7 +280,7 @@ test("第 4 层 Gist 推送：拒绝 3xx 重定向、校验 ID、绝不回显 to
     },
   );
 
-  // Diff fingerprint + 25 min heartbeat skip logic
+  // Diff fingerprint + 20 min heartbeat skip logic (10 min safety margin vs 30 min stale threshold)
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ai-team-sync-test-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const outPath = path.join(dir, "ai-team-status.json");
@@ -319,14 +322,14 @@ test("第 4 层 Gist 推送：拒绝 3xx 重定向、校验 ID、绝不回显 to
   assert.equal(pushCalls, 1);
   assert.ok(fs.existsSync(outPath));
 
-  // 2nd run 10 min later with identical state skips push
+  // 2nd run 19 min later with identical state still skips push
   const r2 = await runStatusSync({
     allowedChats: "MockSpace | Alpha",
     gistId: validGistId,
     gistToken: secretToken,
     outPath,
     stateFile,
-    now: NOW + 10 * 60_000,
+    now: NOW + 19 * 60_000,
     collectFn: collectSame,
     fetchFn: mockFetch,
   });
@@ -335,20 +338,38 @@ test("第 4 层 Gist 推送：拒绝 3xx 重定向、校验 ID、绝不回显 to
   assert.equal(pushCalls, 1);
   assert.equal(r2.fingerprint, computeSnapshotFingerprint(r1.snapshot));
 
-  // 3rd run 26 min later triggers heartbeat push
+  // 3rd run 20 min later triggers heartbeat push (full 10 min safety margin before 30 min stale)
   const r3 = await runStatusSync({
     allowedChats: "MockSpace | Alpha",
     gistId: validGistId,
     gistToken: secretToken,
     outPath,
     stateFile,
-    now: NOW + 26 * 60_000,
+    now: NOW + 20 * 60_000,
     collectFn: collectSame,
     fetchFn: mockFetch,
   });
   assert.equal(r3.pushedGist, true);
   assert.equal(r3.pushReason, "heartbeat");
   assert.equal(pushCalls, 2);
+
+  // Direct shouldPushGist boundary checks: 19 min skip vs 20 min heartbeat
+  assert.deepEqual(
+    shouldPushGist({
+      fingerprint: "same-fp",
+      prevState: { fingerprint: "same-fp", pushedAt: NOW },
+      now: NOW + 19 * 60_000,
+    }),
+    { shouldPush: false, reason: "unchanged_within_heartbeat" },
+  );
+  assert.deepEqual(
+    shouldPushGist({
+      fingerprint: "same-fp",
+      prevState: { fingerprint: "same-fp", pushedAt: NOW },
+      now: NOW + 20 * 60_000,
+    }),
+    { shouldPush: true, reason: "heartbeat" },
+  );
 
   // Verify shouldPushGist directly on status change
   const changedDecision = shouldPushGist({
@@ -430,7 +451,26 @@ test("前端 URL 白名单校验、实时更新合并与超过 30 分钟自动�
   assert.equal(fresh.syncMetaText, "2 分钟前同步");
   assert.deepEqual(fresh.trioAvatars, ["kino", "koda", "vera"]);
 
-  // Stale payload (> 30 min) gracefully degrades all roles to idle standby
+  // Stale payload (> 30 min, e.g. 31 min) gracefully degrades all roles to idle standby
+  const stale31 = applyLivePayload(
+    baseConfig,
+    {
+      schemaVersion: 1,
+      updatedAt: new Date(NOW - 31 * 60_000).toISOString(),
+      staleAfterMinutes: 30,
+      headline: "前端模块构建",
+      recentUpdate: "工程链路优化",
+      lead: { id: "cto", status: "working", activity: "节奏统筹" },
+      members: [{ id: "ux", status: "working", activity: "交互细节打磨中" }],
+    },
+    NOW,
+  );
+  assert.equal(stale31.isStale, true);
+  assert.equal(stale31.isAllIdle, true);
+  assert.equal(stale31.barMode, "idle");
+  assert.equal(stale31.barCountText, "待命中");
+  assert.equal(stale31.barSubText, "上次同步 31 分钟前");
+
   const stale = applyLivePayload(
     baseConfig,
     {
@@ -731,4 +771,455 @@ test("P1/P2 回归：响应 URL 跨源白名单拦截与原型链属性名（con
     ],
   );
   assert.deepEqual(trio, ["kino", "milo", "vega"]);
+});
+
+test("v2.9.1 脱敏 recentItems 提取：剥离内部前缀/后缀、映射 MM.DD 与状态、关联精确白名单 roles 并限 3 条", () => {
+  const allowedChat = "MockSpace | Alpha";
+  const items = [
+    {
+      uid: "r-1",
+      title: "个人主页 v2.9.1：AI 团队点阵联动说明（UX 设计）",
+      status: "in_progress",
+      chat: { title: allowedChat },
+      owner: { name: "CTO · 工作总控" },
+      assignee: { kind: "bot", name: "UX · 产品设计" },
+      lastActivityAt: Date.parse("2026-12-28T19:05:00+08:00"),
+    },
+    {
+      uid: "r-2",
+      title: "个人项目：独立域名与海内外访问加速 - 技术方案",
+      status: "needs_you",
+      chat: { title: allowedChat },
+      owner: { name: "CTO · 工作总控" },
+      assignee: { kind: "bot", name: "Arch · 技术架构" },
+      lastActivityAt: Date.parse("2026-12-27T23:30:00+08:00"),
+    },
+    {
+      uid: "r-3",
+      title: "v2.8：世界足迹与 12 国心愿地图",
+      status: "done",
+      chat: { title: allowedChat },
+      owner: { name: "CTO · 工作总控" },
+      assignee: { kind: "bot", name: "Dev · 编码实现" },
+      roles: ["cto", "ux", "dev", "qa"],
+      closedAt: Date.parse("2026-12-26T18:00:00+08:00"),
+    },
+    {
+      uid: "r-4",
+      title: "更早的一条事项（应被 3 条上限截断）",
+      status: "waiting",
+      chat: { title: allowedChat },
+      owner: { name: "Doc · 文档写作" },
+      lastActivityAt: Date.parse("2026-12-20T10:00:00+08:00"),
+    },
+  ];
+
+  const { snapshot, jsonText } = buildSanitizedSnapshot({
+    items,
+    works: [],
+    allowedChats: allowedChat,
+    blockedTerms: "MockSecretCorp",
+    now: NOW,
+  });
+
+  assert.equal(snapshot.recentItems.length, 3);
+  assert.deepEqual(snapshot.recentItems[0], {
+    date: "12.28",
+    title: "AI 团队点阵联动说明",
+    status: "working",
+    statusLabel: "推进中",
+    roles: ["cto", "ux"],
+  });
+  assert.deepEqual(snapshot.recentItems[1], {
+    date: "12.27",
+    title: "独立域名与海内外访问加速",
+    status: "waiting",
+    statusLabel: "待确认",
+    roles: ["cto", "arch"],
+  });
+  assert.deepEqual(snapshot.recentItems[2], {
+    date: "12.26",
+    title: "世界足迹与 12 国心愿地图",
+    status: "done",
+    statusLabel: "已上线",
+    roles: ["cto", "ux", "dev", "qa"],
+  });
+  assert.ok(!jsonText.includes("个人项目"));
+  assert.ok(!jsonText.includes("UX 设计"));
+  assert.ok(!jsonText.includes("更早的一条事项"));
+
+  // waiting status maps to 等待中 & pure prefix title falls back safely
+  const { snapshot: waitSnap } = buildSanitizedSnapshot({
+    items: [
+      {
+        uid: "r-wait",
+        title: "个人主页 v2.9",
+        status: "waiting",
+        chat: { title: allowedChat },
+        owner: { name: "Doc · 文档写作" },
+        lastActivityAt: Date.parse("2026-12-28T01:15:00+08:00"),
+      },
+    ],
+    works: [],
+    allowedChats: allowedChat,
+    blockedTerms: "MockSecretCorp",
+    now: NOW,
+  });
+  assert.equal(waitSnap.recentItems.length, 1);
+  assert.equal(waitSnap.recentItems[0].status, "waiting");
+  assert.equal(waitSnap.recentItems[0].statusLabel, "等待中");
+  assert.equal(waitSnap.recentItems[0].title, "内容编排润色");
+  assert.equal(waitSnap.recentItems[0].date, "12.28");
+
+  // Fingerprint changes when recentItems changes
+  const fp1 = computeSnapshotFingerprint(snapshot);
+  const fp2 = computeSnapshotFingerprint({
+    ...snapshot,
+    recentItems: snapshot.recentItems.slice(0, 2),
+  });
+  assert.notEqual(fp1, fp2);
+});
+
+test("v2.9.1 P0 双层 Fail-Closed：未配置阻断词严格禁止动态事项提取，且结构化敏感模式（邮箱/密钥/B-Dev/路径/URL/手机号）整条丢弃", () => {
+  const allowedChat = "MockSpace | Alpha";
+  const blocked = "MockSecretCorp,MockRealCity";
+
+  // 1. Empty / unconfigured privacy blocklist -> strictly fail-closed (null / [])
+  for (const emptyBlocklist of [undefined, null, "", "   ", " , \n "]) {
+    assert.equal(
+      sanitizePublicItemTitle("AI 团队 7×7 点阵状态架构", emptyBlocklist, {
+        allowedChats: [allowedChat],
+      }),
+      null,
+      `Empty blocklist must return null for sanitizePublicItemTitle`,
+    );
+    assert.deepEqual(
+      extractRecentItems({
+        items: [
+          {
+            uid: "no-block-1",
+            title: "私人敏感内容与普通标题",
+            status: "in_progress",
+            chat: { title: allowedChat },
+            owner: { name: "CTO · 工作总控" },
+            lastActivityAt: NOW - 10_000,
+          },
+        ],
+        allowedChats: allowedChat,
+        blockedTerms: emptyBlocklist,
+        now: NOW,
+      }),
+      [],
+      `Empty blocklist must emit empty recentItems`,
+    );
+    const { snapshot: emptySnap, recentItemsEnabled } = buildSanitizedSnapshot({
+      items: [
+        {
+          uid: "no-block-2",
+          title: "未配阻断词时的原始标题绝不能透传",
+          status: "in_progress",
+          chat: { title: allowedChat },
+          owner: { name: "CTO · 工作总控" },
+          lastActivityAt: NOW - 10_000,
+        },
+      ],
+      works: [],
+      allowedChats: allowedChat,
+      blockedTerms: emptyBlocklist,
+      now: NOW,
+    });
+    assert.equal(recentItemsEnabled, false);
+    assert.deepEqual(emptySnap.recentItems, []);
+  }
+
+  // 2. Direct sanitizePublicItemTitle adversarial cases with non-empty blocklist
+  for (const dirty of [
+    "abc@a.com 页面优化",
+    "联系 user.name+1@sub.example.org 处理",
+    "sk-abcdefghijklmnop 页面优化",
+    "pk_live_1234567890abcd 优化",
+    "github_pat_11ABCDEF1234567890 同步",
+    "xoxb-1234567890-abcdef 推送",
+    "glpat-abcdef1234567890 配置",
+    "高熵串 Ab12Cd34Ef56Gh78Ij90 处理",
+    "十六进制哈希 0123456789abcdef0123456789abcdef 排查",
+    "B-Dev 页面优化",
+    "B-Dev页面优化",
+    "优化B-UX样式",
+    "Byte-UX 方案",
+    "Byte-QA 协同设计",
+    "CFO 财务同步",
+    "CFO预算审批",
+    "COO 行程",
+    "COO排期同步",
+    "财务管家季度总结",
+    "生活总管日程整理",
+    "镜像团队联动测试",
+    "/Users/foo/a.md",
+    "读取 ~/Desktop/secret.txt",
+    "检查 /etc/hosts 配置",
+    "https://a.com/x",
+    "访问 www.internal-site.example.com/docs",
+    "MockSecretCorp 内部迁移",
+    "前往 mockrealcity 出差",
+    "排查 /Users/someone/repo 故障",
+    "工作 | 季度规划",
+    "更新晋升材料",
+    "拉取 git@github.com:org/private.git 仓库",
+    "刷新 ghp_1234567890abcdef token",
+    "回拨 13812345678 确认",
+    "核对 11010119900101123X 资料",
+    `来自 ${allowedChat} 的私密记录`,
+  ]) {
+    assert.equal(
+      sanitizePublicItemTitle(dirty, blocked, { allowedChats: [allowedChat] }),
+      null,
+      `Should drop sensitive title: ${dirty}`,
+    );
+  }
+
+  // 3. Overlong safe title truncated to <= 24 chars when blocklist is configured
+  const longClean = sanitizePublicItemTitle(
+    "个人主页 v2.9.1：这是一段非常长的公开功能标题用于验证超过二十四字安全截断逻辑",
+    blocked,
+  );
+  assert.ok(longClean && Array.from(longClean).length <= 24);
+
+  const items = [
+    {
+      uid: "bad-email",
+      title: "abc@a.com 页面优化",
+      status: "in_progress",
+      chat: { title: allowedChat },
+      owner: { name: "CTO · 工作总控" },
+      lastActivityAt: NOW - 5_000,
+    },
+    {
+      uid: "bad-sk",
+      title: "sk-abcdefghijklmnop 页面优化",
+      status: "in_progress",
+      chat: { title: allowedChat },
+      owner: { name: "CTO · 工作总控" },
+      lastActivityAt: NOW - 6_000,
+    },
+    {
+      uid: "bad-bdev",
+      title: "B-Dev 页面优化",
+      status: "in_progress",
+      chat: { title: allowedChat },
+      owner: { name: "CTO · 工作总控" },
+      lastActivityAt: NOW - 7_000,
+    },
+    {
+      uid: "bad-bdev-cjk",
+      title: "B-Dev页面优化",
+      status: "in_progress",
+      chat: { title: allowedChat },
+      owner: { name: "CTO · 工作总控" },
+      lastActivityAt: NOW - 8_000,
+    },
+    {
+      uid: "bad-blocked",
+      title: "MockSecretCorp 数据看板优化",
+      status: "in_progress",
+      chat: { title: allowedChat },
+      owner: { name: "CTO · 工作总控" },
+      lastActivityAt: NOW - 10_000,
+    },
+    {
+      uid: "bad-summary",
+      title: "看起来很干净的标题",
+      summary: "但详情里泄露了 https://secret.internal/doc",
+      status: "in_progress",
+      chat: { title: allowedChat },
+      owner: { name: "CTO · 工作总控" },
+      lastActivityAt: NOW - 20_000,
+    },
+    {
+      uid: "bad-work-group",
+      title: "干净标题但在工作群",
+      status: "in_progress",
+      chat: { title: "Work | Internal" },
+      owner: { name: "CTO · 工作总控" },
+      lastActivityAt: NOW - 30_000,
+    },
+    {
+      uid: "bad-token",
+      title: "同步 github token 密钥",
+      status: "done",
+      chat: { title: allowedChat },
+      owner: { name: "Dev · 编码实现" },
+      closedAt: NOW - 40_000,
+    },
+    {
+      uid: "bad-role",
+      title: "干净标题但含 Byte-QA 角色",
+      status: "in_progress",
+      chat: { title: allowedChat },
+      owner: { name: "CTO · 工作总控" },
+      roles: ["cto", "Byte-QA"],
+      lastActivityAt: NOW - 50_000,
+    },
+    {
+      uid: "good-1",
+      title: "个人主页 v2.9.1：影像画册暗房细节微调",
+      status: "done",
+      chat: { title: allowedChat },
+      owner: { name: "CTO · 工作总控" },
+      assignee: { kind: "bot", name: "UX · 产品设计" },
+      closedAt: NOW - 60_000,
+    },
+  ];
+
+  const { snapshot, jsonText, recentItemsEnabled } = buildSanitizedSnapshot({
+    items,
+    works: [],
+    allowedChats: allowedChat,
+    blockedTerms: blocked,
+    now: NOW,
+  });
+
+  assert.equal(recentItemsEnabled, true);
+  assert.equal(snapshot.recentItems.length, 1);
+  assert.equal(snapshot.recentItems[0].title, "影像画册暗房细节微调");
+  assert.deepEqual(snapshot.recentItems[0].roles, ["cto", "ux"]);
+  for (const leaked of [
+    "abc@a.com",
+    "sk-abcdefghijklmnop",
+    "B-Dev",
+    "MockSecretCorp",
+    "看起来很干净的标题",
+    "干净标题但在工作群",
+    "token",
+    "Byte-QA",
+  ]) {
+    assert.ok(!jsonText.includes(leaked), `Must not leak ${leaked}`);
+  }
+});
+
+test("v2.9.1 前端 recentItems 解析：拦截非法 status、超长截断、原型链键（constructor/__proto__）并限 3 条", () => {
+  const polluted = JSON.parse(
+    JSON.stringify([
+      {
+        date: "12.28",
+        title: "非法状态应被忽略",
+        status: "constructor",
+        roles: ["cto"],
+      },
+      {
+        date: "__proto__",
+        title: "非法日期应被忽略",
+        status: "done",
+        roles: ["cto"],
+      },
+      {
+        date: "12.28",
+        title: "constructor",
+        status: "done",
+        roles: ["cto"],
+      },
+      {
+        date: "12.28",
+        title: "这是一条非常非常非常非常非常非常非常非常非常非常超过三十二字的公开事项标题验证",
+        status: "working",
+        statusLabel: "推进中超长标签会被截断到八字内",
+        roles: ["cto", "__proto__", "constructor", "Byte-QA", "ux", "cto"],
+      },
+      {
+        date: "12.27",
+        title: "第二条合法事项",
+        status: "waiting",
+        roles: ["arch"],
+      },
+      {
+        date: "12.26",
+        title: "第三条合法事项",
+        status: "done",
+        statusLabel: "已上线",
+        roles: ["dev", "qa"],
+      },
+      {
+        date: "12.25",
+        title: "第四条应被截断丢弃",
+        status: "done",
+        roles: ["doc"],
+      },
+    ]),
+  );
+
+  const sanitized = sanitizeRecentItems(polluted, 3);
+  assert.equal(sanitized.length, 3);
+  assert.equal(Array.from(sanitized[0].title).length, 32);
+  assert.equal(Array.from(sanitized[0].statusLabel).length, 8);
+  assert.deepEqual(sanitized[0].roles, ["cto", "ux"]);
+  assert.deepEqual(sanitized[1], {
+    date: "12.27",
+    title: "第二条合法事项",
+    status: "waiting",
+    statusLabel: "待确认",
+    roles: ["arch"],
+  });
+  assert.deepEqual(sanitized[2], {
+    date: "12.26",
+    title: "第三条合法事项",
+    status: "done",
+    statusLabel: "已上线",
+    roles: ["dev", "qa"],
+  });
+
+  // applyLivePayload merges valid recentItems & falls back to baseConfig when incoming has none valid
+  const baseConfig = {
+    staleAfterMinutes: 30,
+    recentUpdate: "交互与视觉体验打磨",
+    recentItems: [
+      {
+        date: "12.28",
+        title: "配置快照兜底事项",
+        status: "done",
+        statusLabel: "已上线",
+        roles: ["cto"],
+      },
+    ],
+    lead: {
+      id: "cto",
+      nickname: "Kino",
+      role: "总控统筹",
+      avatar: "kino",
+      status: "working",
+      activity: "节奏统筹",
+    },
+    members: [
+      { id: "ux", nickname: "Milo", role: "体验设计", avatar: "milo", status: "working", activity: "交互细节打磨中" },
+      { id: "arch", nickname: "Vega", role: "系统架构", avatar: "vega", status: "waiting", activity: "架构方案待确认" },
+    ],
+  };
+
+  const mergedValid = applyLivePayload(
+    baseConfig,
+    {
+      schemaVersion: 1,
+      updatedAt: new Date(NOW - 2 * 60_000).toISOString(),
+      recentItems: polluted,
+      lead: { id: "cto", status: "working", activity: "节奏统筹" },
+      members: [{ id: "ux", status: "working", activity: "交互细节打磨中" }],
+    },
+    NOW,
+  );
+  assert.equal(mergedValid.recentItems.length, 3);
+  assert.equal(mergedValid.recentItems[1].title, "第二条合法事项");
+  assert.equal(mergedValid.syncSourceText, "10 分钟定时同步 · 2 分钟前");
+
+  const mergedFallback = applyLivePayload(
+    baseConfig,
+    {
+      schemaVersion: 1,
+      updatedAt: new Date(NOW - 2 * 60_000).toISOString(),
+      recentItems: [{ date: "bad", title: "x", status: "__proto__" }],
+      lead: { id: "cto", status: "working", activity: "节奏统筹" },
+      members: [],
+    },
+    NOW,
+  );
+  assert.equal(mergedFallback.recentItems.length, 1);
+  assert.equal(mergedFallback.recentItems[0].title, "配置快照兜底事项");
 });

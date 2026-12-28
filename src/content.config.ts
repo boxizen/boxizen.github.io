@@ -109,6 +109,14 @@ const aiTeamMember = z.object({
   activity: s.optional(),
 });
 
+const aiTeamRecentItem = z.object({
+  date: s,
+  title: s,
+  status: z.enum(["working", "waiting", "done"]),
+  statusLabel: s.optional(),
+  roles: z.array(z.enum(["cto", "ux", "arch", "dev", "doc", "qa"])).optional(),
+});
+
 const workEntryItem = z.object({
   title: s.min(1),
   displayLines: z.array(s).optional(),
@@ -172,6 +180,7 @@ export const collections = {
     staleAfterMinutes: z.coerce.number().positive().optional(),
     liveStatusUrl: s.optional(),
     recentUpdate: s.optional(),
+    recentItems: z.array(aiTeamRecentItem).optional(),
     updatedAt: z
       .union([s, z.date()])
       .transform((v) => (v instanceof Date ? v.toISOString() : v))

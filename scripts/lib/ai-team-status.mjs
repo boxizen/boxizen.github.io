@@ -7,7 +7,9 @@ import { check, parseBlockedTerms } from "./obsidian-sync.mjs";
 
 export const SCHEMA_VERSION = 1;
 export const DEFAULT_STALE_AFTER_MINUTES = 30;
-export const DEFAULT_HEARTBEAT_MINUTES = 25;
+export const DEFAULT_HEARTBEAT_MINUTES = 20;
+export const MAX_RECENT_ITEMS = 3;
+export const MAX_RECENT_ITEM_TITLE_LEN = 24;
 export const GIST_FILENAME = "ai-team-status.json";
 export const GIST_ID_RE = /^[a-f0-9]{16,64}$/i;
 export const LEAD_ROLE_ID = "cto";
@@ -72,20 +74,55 @@ const WAITING_WORK_STATES = new Set([
   "paused_for_input",
 ]);
 
-const BUILTIN_FORBIDDEN_PATTERNS = [
+const SENSITIVE_CONTENT_PATTERNS = [
+  // Email addresses
+  /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i,
+  // URLs, www domains, and local filesystem paths
+  /https?:\/\//i,
+  /file:\/\//i,
+  /(?:^|[^a-z0-9])www\.[a-z0-9-]+(?:\.[a-z0-9-]+)+/i,
+  /(?:^|[\s(（【\[])(?:~\/|\/(?:Users|home|var|etc|tmp|opt|Library|Volumes)\/|[A-Za-z]:\\)/,
   /\/Users\//i,
+  /\/home\//i,
+  /[A-Za-z]:\\/,
+  // Git paths / worktrees
+  /(?:^|[\s/])\.git(?:\/|\b)|git@[\w.-]+:|[\w.-]+\.git\b|\/worktrees?\//i,
+  // API keys, tokens, credentials, hex hashes & high-entropy mixed tokens (>= 18 chars)
+  /(?:^|[^a-z0-9])(?:sk|pk|rk|ghp|gho|ghu|ghs|ghr|glpat|xox[baprs]|akid|akia)[-_]?[a-z0-9_-]{6,}/i,
+  /github_pat_[a-z0-9_]+/i,
+  /\b(?:bearer|token|secret|apikey|api[_-]?key|passwd|password)\b/i,
+  /\b[a-f0-9]{24,}\b/i,
+  /(?<![A-Za-z0-9._+/=-])(?=[A-Za-z0-9._+/=-]{18,}(?![A-Za-z0-9._+/=-]))(?=[A-Za-z0-9._+/=-]*[A-Za-z])(?=[A-Za-z0-9._+/=-]*[0-9_+/=-])[A-Za-z0-9._+/=-]{18,}/,
+  // Excluded internal bots, mirror teams & non-public roles (matches even when adjacent to CJK)
+  /(?:^|[^a-z0-9])(?:byte-[a-z0-9_-]*|b-[a-z0-9_-]+|cfo|coo)(?=$|[^a-z0-9])/i,
+  /财务管家|生活总管|镜像团队/,
+  // Phone numbers (11-digit mobile) & 18-digit ID numbers
+  /(?<!\d)1[3-9]\d{9}(?!\d)/,
+  /(?<!\d)\d{17}[\dXx](?!\d)/,
+  // Internal/private indicators
   new RegExp("\x65\x64\x77\x69\x69\x6e", "i"),
   /工作\s*\|/,
   new RegExp("\u4e1a\u52a1\u8bed\u4e49"),
   new RegExp("\u53cd\u9988\\s*loop", "i"),
   /晋升/,
+];
+
+const BUILTIN_FORBIDDEN_PATTERNS = [
+  ...SENSITIVE_CONTENT_PATTERNS,
   /个人项目/,
-  /https?:\/\//i,
-  /[A-Za-z]:\\/,
-  /\/home\//i,
-  /file:\/\//i,
-  /\bbyte-/i,
-  /\bcfo\b/i,
+];
+
+const ITEM_PREFIX_PATTERNS = [
+  /^[\[【][^\]】]{1,24}[\]】]\s*/,
+  /^(?:item\s*#?\d+|#\d+)\s*[:：\-—·.]*\s*/i,
+  /^(?:个人主页|个人博客|个人站点|个人项目|个人网站|主站|个人)\s*(?:v\d+(?:\.\d+)*(?:-[a-z0-9]+)?)?\s*[:：\-—·|/]*\s*/i,
+  /^v\d+(?:\.\d+)+(?:-[a-z0-9]+)?\s*[:：\-—·|/]*\s*/i,
+  /^(?:P[0-3]|T\d+)\s*[:：\-—·.]\s*/i,
+];
+
+const ITEM_SUFFIX_PATTERNS = [
+  /\s*[（(][^）)]*(?:UX|UI|QA|CTO|Arch|Dev|Doc|设计稿|交互设计|视觉设计|方案评审|研发实施|工程实现|独立验收|回归测试|验收|单测|开发|联调)[^）)]*[）)]\s*$/i,
+  /(?:[\s\-—·/+|、与及和]+(?:UX\s*设计|UI\s*设计|视觉设计|交互设计|技术方案|架构设计|方案评审|工程实现|研发实现|编码实现|研发与验收|独立验收|QA\s*验收|回归质检|联调测试|联调))+\s*$/i,
 ];
 
 export function parseAllowedChats(raw) {
@@ -163,6 +200,144 @@ function getRecentPhrase(roleId) {
     : "体验细节更新";
 }
 
+function resolveExplicitBlocklist(blockedTerms, privacyBlocklist) {
+  const raw =
+    blockedTerms !== undefined && blockedTerms !== null
+      ? blockedTerms
+      : privacyBlocklist;
+  return parseBlockedTerms(raw);
+}
+
+function containsSensitiveText(text, terms, allowedChats = []) {
+  if (typeof text !== "string" || !text) return false;
+  const lower = text.toLowerCase();
+  for (const term of terms) {
+    if (lower.includes(term.toLowerCase())) return true;
+  }
+  for (const re of SENSITIVE_CONTENT_PATTERNS) {
+    if (re.test(text)) return true;
+  }
+  for (const chat of allowedChats) {
+    if (chat && lower.includes(chat.toLowerCase())) return true;
+  }
+  return false;
+}
+
+function itemRecordHasSensitiveContent(item, terms, allowedChats) {
+  const fields = [
+    item?.title,
+    item?.summary,
+    item?.description,
+    item?.note,
+    item?.notes,
+    ...(Array.isArray(item?.tags) ? item.tags : []),
+  ];
+  for (const val of fields) {
+    if (typeof val === "string" && containsSensitiveText(val, terms, allowedChats)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function sanitizePublicItemTitle(
+  rawTitle,
+  blockedTerms,
+  { allowedChats = [], fallback = "站点体验与能力更新", privacyBlocklist } = {},
+) {
+  // Dual-layer fail-closed: require explicit non-empty privacy blocklist before emitting any dynamic title
+  const terms = resolveExplicitBlocklist(blockedTerms, privacyBlocklist);
+  if (terms.length === 0) return null;
+
+  if (typeof rawTitle !== "string") return null;
+  const normalized = rawTitle
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!normalized) return null;
+
+  const chats = parseAllowedChats(allowedChats);
+
+  // Layer A: Drop immediately if raw title hits any blocked term, chat name, or structured sensitive pattern
+  if (containsSensitiveText(normalized, terms, chats)) {
+    return null;
+  }
+
+  // Layer B: Strip internal prefixes, version noise, defensive labels & internal process suffixes
+  let cleaned = normalized.replace(/[<>]/g, "").trim();
+  for (let pass = 0; pass < 4; pass++) {
+    const before = cleaned;
+    for (const re of ITEM_PREFIX_PATTERNS) {
+      cleaned = cleaned.replace(re, "");
+    }
+    for (const re of ITEM_SUFFIX_PATTERNS) {
+      cleaned = cleaned.replace(re, "");
+    }
+    cleaned = cleaned
+      .replace(/个人项目/g, "")
+      .replace(/^[\s:：\-—·|/、，,]+|[\s:：\-—·|/、，,]+$/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (cleaned === before) break;
+  }
+
+  const chars = Array.from(cleaned);
+  if (chars.length > MAX_RECENT_ITEM_TITLE_LEN) {
+    cleaned = chars
+      .slice(0, MAX_RECENT_ITEM_TITLE_LEN)
+      .join("")
+      .replace(/[\s:：\-—·|/、，,]+$/g, "")
+      .trim();
+  }
+
+  if (Array.from(cleaned).length < 2) {
+    cleaned = String(fallback || "站点体验与能力更新").trim();
+  }
+
+  // Layer C: Final safety check on sanitized output (fail-closed)
+  if (
+    !cleaned ||
+    containsSensitiveText(cleaned, terms, chats) ||
+    /个人项目/.test(cleaned)
+  ) {
+    return null;
+  }
+
+  return cleaned;
+}
+
+function mapPublicItemStatus(normalizedStatus) {
+  if (
+    normalizedStatus === "in_progress" ||
+    normalizedStatus === "working" ||
+    normalizedStatus === "active"
+  ) {
+    return { status: "working", statusLabel: "推进中" };
+  }
+  if (normalizedStatus === "needs_you") {
+    return { status: "waiting", statusLabel: "待确认" };
+  }
+  if (normalizedStatus === "waiting" || normalizedStatus === "blocked") {
+    return { status: "waiting", statusLabel: "等待中" };
+  }
+  if (normalizedStatus === "done" || normalizedStatus === "completed") {
+    return { status: "done", statusLabel: "已上线" };
+  }
+  return null;
+}
+
+function formatMonthDayCST(epochMs) {
+  const safeMs = Number.isFinite(epochMs) ? epochMs : Date.now();
+  const shifted = new Date(safeMs + 8 * 60 * 60_000);
+  const mm = String(shifted.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(shifted.getUTCDate()).padStart(2, "0");
+  return `${mm}.${dd}`;
+}
+
+function orderRoles(roleSet) {
+  return ROLE_IDS.filter((id) => roleSet.has(id));
+}
+
 function resolveStrictWorkRole(work) {
   const explicitFields = [
     work?.role,
@@ -191,6 +366,8 @@ function resolveStrictWorkRole(work) {
 }
 
 function resolveStrictItemRoles(item) {
+  const involved = new Set();
+
   // Validate explicit assignee fields strictly (skip human owner name only when kind === "owner")
   let assigneeRole = null;
   let sawExplicit = false;
@@ -205,6 +382,7 @@ function resolveStrictItemRoles(item) {
       sawExplicit = true;
       const role = detectRoleId(val);
       if (!role) return null;
+      involved.add(role);
       if (!assigneeRole) assigneeRole = role;
     }
   }
@@ -222,6 +400,7 @@ function resolveStrictItemRoles(item) {
       sawExplicit = true;
       const role = detectRoleId(val);
       if (!role) return null;
+      involved.add(role);
       if (!ownerRole) ownerRole = role;
     }
   }
@@ -238,16 +417,35 @@ function resolveStrictItemRoles(item) {
     sawExplicit = true;
     const role = detectRoleId(val);
     if (!role) return null;
+    involved.add(role);
     if (!topRole) topRole = role;
+  }
+
+  // Optional explicit roles array: strictly whitelist-only (reject unknown/excluded bot names)
+  if (Array.isArray(item?.roles)) {
+    for (const val of item.roles) {
+      if (typeof val !== "string" || !val.trim()) continue;
+      const role = detectRoleId(val);
+      if (!role) return null;
+      involved.add(role);
+    }
   }
 
   if (sawExplicit) {
     const primaryRole = assigneeRole || ownerRole || topRole;
-    return primaryRole ? { primaryRole, ownerRole } : null;
+    return primaryRole
+      ? { primaryRole, ownerRole, roles: orderRoles(involved) }
+      : null;
   }
 
   const queriedRole = detectRoleId(item?._queriedRole);
-  return queriedRole ? { primaryRole: queriedRole, ownerRole: null } : null;
+  if (!queriedRole) return null;
+  involved.add(queriedRole);
+  return {
+    primaryRole: queriedRole,
+    ownerRole: null,
+    roles: orderRoles(involved),
+  };
 }
 
 function toEpochMs(value) {
@@ -266,6 +464,99 @@ function normalizeItemStatus(raw) {
     .trim()
     .toLowerCase()
     .replace(/[\s-]+/g, "_");
+}
+
+export function extractRecentItems({
+  items = [],
+  allowedChats,
+  blockedTerms,
+  privacyBlocklist,
+  now = Date.now(),
+  maxItems = MAX_RECENT_ITEMS,
+} = {}) {
+  const chats = parseAllowedChats(allowedChats);
+  const terms = resolveExplicitBlocklist(blockedTerms, privacyBlocklist);
+  // Strict Fail-Closed: without explicit non-empty chat whitelist AND privacy blocklist, emit zero dynamic items
+  if (chats.length === 0 || terms.length === 0) {
+    return [];
+  }
+  const allowedSet = new Set(chats);
+  const candidates = [];
+
+  for (const item of Array.isArray(items) ? items : []) {
+    const chatTitle = String(item?.chat?.title ?? "").trim();
+    if (!chatTitle || !allowedSet.has(chatTitle)) continue;
+
+    const resolved = resolveStrictItemRoles(item);
+    if (!resolved) continue;
+    const { primaryRole, roles } = resolved;
+
+    const st = normalizeItemStatus(item?.status);
+    const publicStatus = mapPublicItemStatus(st);
+    if (
+      !publicStatus ||
+      typeof item?.title !== "string" ||
+      !item.title.trim() ||
+      itemRecordHasSensitiveContent(item, terms, chats)
+    ) {
+      continue;
+    }
+
+    const safeTitle = sanitizePublicItemTitle(item.title, terms, {
+      allowedChats: chats,
+      fallback: getRecentPhrase(primaryRole),
+    });
+    if (!safeTitle) continue;
+
+    const ts =
+      st === "done" || st === "completed"
+        ? toEpochMs(
+            item?.closedAt ??
+              item?.updatedAt ??
+              item?.lastActivityAt ??
+              item?.createdAt,
+          ) || now
+        : toEpochMs(
+            item?.lastActivityAt ??
+              item?.updatedAt ??
+              item?.closedAt ??
+              item?.createdAt,
+          ) || now;
+
+    candidates.push({
+      ts,
+      date: formatMonthDayCST(ts),
+      title: safeTitle,
+      status: publicStatus.status,
+      statusLabel: publicStatus.statusLabel,
+      roles,
+    });
+  }
+
+  candidates.sort((a, b) => b.ts - a.ts);
+  const cap = Math.max(0, Number(maxItems) || MAX_RECENT_ITEMS);
+  const recentItems = [];
+  const byTitle = new Map();
+
+  for (const cand of candidates) {
+    const existing = byTitle.get(cand.title);
+    if (existing) {
+      existing.roles = orderRoles(new Set([...existing.roles, ...cand.roles]));
+      continue;
+    }
+    if (recentItems.length >= cap) continue;
+    const entry = {
+      date: cand.date,
+      title: cand.title,
+      status: cand.status,
+      statusLabel: cand.statusLabel,
+      roles: cand.roles,
+    };
+    byTitle.set(cand.title, entry);
+    recentItems.push(entry);
+  }
+
+  return recentItems;
 }
 
 export function collectRawFromOrca({ execFileSyncFn = execFileSync } = {}) {
@@ -341,7 +632,7 @@ export function collectRawFromOrca({ execFileSyncFn = execFileSync } = {}) {
 
 export function assertSanitizedJson(
   jsonText,
-  { blockedTerms, allowedChats = [] } = {},
+  { blockedTerms, privacyBlocklist, allowedChats = [] } = {},
 ) {
   if (typeof jsonText !== "string" || !jsonText.trim()) {
     throw Error("输出快照为空，已拒绝写入与上传");
@@ -351,7 +642,10 @@ export function assertSanitizedJson(
   }
 
   const terms = parseBlockedTerms(
-    blockedTerms ?? process.env.OBSIDIAN_BLOCKED_TERMS,
+    blockedTerms ??
+      privacyBlocklist ??
+      process.env.OBSIDIAN_BLOCKED_TERMS ??
+      process.env.PRIVACY_BLOCKLIST,
   );
   check(jsonText, terms);
 
@@ -374,6 +668,7 @@ export function buildSanitizedSnapshot({
   works = [],
   allowedChats,
   blockedTerms,
+  privacyBlocklist,
   now = Date.now(),
   staleAfterMinutes = DEFAULT_STALE_AFTER_MINUTES,
 } = {}) {
@@ -385,6 +680,8 @@ export function buildSanitizedSnapshot({
     );
   }
   const allowedSet = new Set(chats);
+  const terms = resolveExplicitBlocklist(blockedTerms, privacyBlocklist);
+  const recentItemsEnabled = terms.length > 0;
   const staleWindowMs = Math.max(1, Number(staleAfterMinutes) || 30) * 60_000;
 
   const stateByRole = new Map(
@@ -434,8 +731,12 @@ export function buildSanitizedSnapshot({
 
     const st = normalizeItemStatus(item?.status);
     const ts =
-      toEpochMs(item?.lastActivityAt ?? item?.updatedAt ?? item?.createdAt) ||
-      now;
+      toEpochMs(
+        item?.lastActivityAt ??
+          item?.updatedAt ??
+          item?.closedAt ??
+          item?.createdAt,
+      ) || now;
 
     if (st === "in_progress" || st === "working" || st === "active") {
       primaryState.hasInProgressItem = true;
@@ -465,6 +766,16 @@ export function buildSanitizedSnapshot({
       }
     }
   }
+
+  // Dual-layer fail-closed dynamic recentItems extraction (only when privacy blocklist is non-empty)
+  const recentItems = recentItemsEnabled
+    ? extractRecentItems({
+        items,
+        allowedChats: chats,
+        blockedTerms: terms,
+        now,
+      })
+    : [];
 
   // Layer 2: Pure whitelisted status & public phrase mapping (zero raw passthrough)
   const resolvedRoles = ROLE_IDS.map((id) => {
@@ -520,6 +831,7 @@ export function buildSanitizedSnapshot({
     activeCount,
     headline,
     recentUpdate,
+    recentItems,
     lead: {
       id: leadEntry.id,
       status: leadEntry.status,
@@ -534,10 +846,12 @@ export function buildSanitizedSnapshot({
 
   // Layer 3: Privacy & blocked-terms fail-closed verification
   const jsonText = JSON.stringify(snapshot, null, 2) + "\n";
-  assertSanitizedJson(jsonText, { blockedTerms, allowedChats: chats });
+  assertSanitizedJson(jsonText, { blockedTerms: terms, allowedChats: chats });
 
-  return { snapshot, jsonText };
+  return { snapshot, jsonText, recentItemsEnabled };
 }
+
+export const buildSanitizedStatus = buildSanitizedSnapshot;
 
 export function computeSnapshotFingerprint(snapshot) {
   const canonical = {
@@ -546,6 +860,7 @@ export function computeSnapshotFingerprint(snapshot) {
     activeCount: snapshot.activeCount,
     headline: snapshot.headline,
     recentUpdate: snapshot.recentUpdate,
+    recentItems: snapshot.recentItems ?? [],
     lead: snapshot.lead,
     members: snapshot.members,
   };
@@ -669,6 +984,7 @@ function writeStateFile(stateFile, state) {
 export async function runStatusSync({
   allowedChats,
   blockedTerms,
+  privacyBlocklist,
   gistId,
   gistToken,
   outPath,
@@ -690,11 +1006,12 @@ export async function runStatusSync({
   }
 
   const raw = await collectFn();
-  const { snapshot, jsonText } = buildSanitizedSnapshot({
+  const { snapshot, jsonText, recentItemsEnabled } = buildSanitizedSnapshot({
     items: raw?.items ?? [],
     works: raw?.works ?? [],
     allowedChats: chats,
     blockedTerms,
+    privacyBlocklist,
     now,
     staleAfterMinutes,
   });
@@ -704,6 +1021,7 @@ export async function runStatusSync({
     snapshot,
     jsonText,
     fingerprint,
+    recentItemsEnabled,
     wroteLocal: false,
     pushedGist: false,
     pushReason: "not_configured",

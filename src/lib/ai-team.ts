@@ -1,15 +1,20 @@
 import {
   DEFAULT_STALE_MINUTES,
+  VALID_RECENT_ITEM_STATUSES,
+  VALID_ROLE_IDS,
   applyLivePayload,
   formatRelativeTimeZh,
   isAllowedLiveResponseUrl,
   isAllowedLiveStatusUrl,
   pickMiniTrioAvatars,
   sanitizePublicText,
+  sanitizeRecentItems,
 } from "./ai-team-logic.mjs";
 
 export type AiTeamAvatar = "kino" | "milo" | "vega" | "koda" | "sora" | "vera";
+export type AiTeamRoleId = "cto" | "ux" | "arch" | "dev" | "doc" | "qa";
 export type AiTeamStatus = "working" | "waiting" | "idle";
+export type AiTeamRecentItemStatus = "working" | "waiting" | "done";
 
 export interface AiTeamMember {
   id: string;
@@ -20,12 +25,21 @@ export interface AiTeamMember {
   activity?: string;
 }
 
+export interface AiTeamRecentItem {
+  date: string;
+  title: string;
+  status: AiTeamRecentItemStatus;
+  statusLabel?: string;
+  roles?: AiTeamRoleId[];
+}
+
 export interface AiTeamConfig {
   enabled: boolean;
   defaultExpanded: boolean;
   staleAfterMinutes: number;
   liveStatusUrl: string;
   recentUpdate: string;
+  recentItems?: AiTeamRecentItem[];
   updatedAt: string;
   lead: AiTeamMember;
   members: AiTeamMember[];
@@ -42,12 +56,15 @@ export interface AiTeamViewState {
 
 export {
   DEFAULT_STALE_MINUTES,
+  VALID_RECENT_ITEM_STATUSES,
+  VALID_ROLE_IDS,
   applyLivePayload,
   formatRelativeTimeZh,
   isAllowedLiveResponseUrl,
   isAllowedLiveStatusUrl,
   pickMiniTrioAvatars,
   sanitizePublicText,
+  sanitizeRecentItems,
 };
 
 export function buildStaticViewState(config: AiTeamConfig): AiTeamViewState {

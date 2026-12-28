@@ -36,7 +36,10 @@ const outPath = outFlag
 const allowedChats =
   process.env.AI_TEAM_ALLOWED_CHATS ?? localEnv.AI_TEAM_ALLOWED_CHATS;
 const blockedTerms =
-  process.env.OBSIDIAN_BLOCKED_TERMS ?? localEnv.OBSIDIAN_BLOCKED_TERMS;
+  process.env.OBSIDIAN_BLOCKED_TERMS ??
+  localEnv.OBSIDIAN_BLOCKED_TERMS ??
+  process.env.PRIVACY_BLOCKLIST ??
+  localEnv.PRIVACY_BLOCKLIST;
 const gistId = process.env.AI_TEAM_GIST_ID ?? localEnv.AI_TEAM_GIST_ID;
 const gistToken = process.env.AI_TEAM_GIST_TOKEN ?? localEnv.AI_TEAM_GIST_TOKEN;
 
@@ -51,15 +54,22 @@ try {
     force,
   });
 
+  if (!res.recentItemsEnabled) {
+    console.warn(
+      "[ai-team-sync] 提示：未配置隐私阻断词（OBSIDIAN_BLOCKED_TERMS / PRIVACY_BLOCKLIST），已自动关闭动态近期事项提取（fail-closed，前端回退 Obsidian SSR 事项）。",
+    );
+  }
+
   if (dryRun) {
     console.log(res.jsonText.trim());
     console.log(
-      `[dry-run] 指纹 ${res.fingerprint.slice(0, 12)} · Gist 策略: ${res.pushReason}`,
+      `[dry-run] 指纹 ${res.fingerprint.slice(0, 12)} · 近期事项 ${res.snapshot.recentItems?.length ?? 0} 条 · Gist 策略: ${res.pushReason}`,
     );
   } else {
     const parts = [
       `活跃 ${res.snapshot.activeCount}`,
       `摘要「${res.snapshot.headline}」`,
+      `近期事项 ${res.snapshot.recentItems?.length ?? 0} 条`,
       res.wroteLocal ? `本地快照已更新` : `跳过本地写入`,
       res.pushedGist
         ? `Gist 已推送（${res.pushReason}）`

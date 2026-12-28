@@ -1264,12 +1264,57 @@ html.is-dark .ait-wrap {
   align-items: center;
 }
 
+/* Interactive Dot-Matrix Role Triggers (Zero Box, Pure GPU Selection Feedback) */
+.ait-role-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  margin: 0;
+  cursor: pointer;
+  position: relative;
+}
+.ait-role-btn:focus-visible {
+  outline: 2px solid var(--c-focus-ring);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
 /* Layer 1: Centered Hub Lead (Kino) */
 .ait-hub-row {
   display: inline-flex;
   align-items: center;
   gap: 13px;
   padding: 0 4px 5px;
+  text-align: left;
+}
+.ait-hub-row::after,
+.ait-org-col::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 18px;
+  height: 1.5px;
+  border-radius: 1px;
+  background: var(--ait-gold);
+  transform: translateX(-50%) scaleX(0);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 0.2s ease,
+    transform 0.22s var(--ease-studio);
+}
+.ait-hub-row.is-selected::after,
+.ait-org-col.is-selected::after {
+  transform: translateX(-50%) scaleX(1);
+  opacity: 1;
+}
+@media (hover: hover) and (pointer: fine) {
+  .ait-hub-row:hover .ait-bot-slot {
+    transform: translateY(-2px);
+  }
 }
 .ait-hub-copy {
   display: flex;
@@ -1381,6 +1426,7 @@ html.is-dark .ait-wrap {
   }
 }
 .ait-mem-name {
+  display: block;
   margin-top: 8px;
   font-size: 13px;
   font-weight: 700;
@@ -1389,6 +1435,7 @@ html.is-dark .ait-wrap {
   line-height: 1.25;
 }
 .ait-mem-role {
+  display: block;
   margin-top: 1px;
   font-size: 11.5px;
   color: var(--ait-subtle);
@@ -1462,7 +1509,148 @@ html.is-dark .ait-wrap {
   background: transparent;
 }
 
-/* Bottom 1-line Editorial Footnote */
+/* Role Selection Focus Depth (Pure GPU Opacity & Transform, 0px Layout Shift) */
+.ait-wrap[data-selected-role] .ait-role-btn:not(.is-selected) .ait-bot-slot {
+  opacity: 0.34;
+}
+.ait-wrap[data-selected-role] .ait-role-btn.is-selected .ait-bot-slot {
+  opacity: 1;
+  transform: translateY(-2px);
+}
+.ait-wrap[data-selected-role] .ait-org-col.is-selected .ait-mem-name {
+  color: var(--c-ink);
+  font-weight: 700;
+}
+
+/* Frameless Minimal Recent Items List (2-3 Swiss rows, zero box/shadow) */
+.ait-recent {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--c-line);
+}
+.ait-recent[hidden],
+.ait-foot[hidden] {
+  display: none;
+}
+.ait-recent-head {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  height: 20px;
+  line-height: 20px;
+  margin-bottom: 4px;
+  overflow: hidden;
+}
+.ait-recent-kicker {
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--ait-subtle);
+  min-width: 0;
+  flex: 1 1 auto;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ait-recent-kicker.is-role-active {
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  letter-spacing: 0;
+  color: var(--c-ink);
+  font-weight: 500;
+}
+.ait-recent-meta {
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  color: var(--ait-subtle);
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.ait-recent-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.ait-recent-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 27px;
+  padding: 3px 0;
+}
+.ait-recent-row::before {
+  content: "";
+  position: absolute;
+  left: -8px;
+  top: 6px;
+  bottom: 6px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--ait-gold);
+  opacity: 0;
+  transform: scaleY(0.35);
+  pointer-events: none;
+  transition:
+    opacity 0.2s ease,
+    transform 0.22s var(--ease-studio);
+}
+.ait-recent-row + .ait-recent-row {
+  border-top: 1px solid var(--c-line);
+}
+.ait-recent-row.is-matched::before {
+  opacity: 1;
+  transform: scaleY(1);
+}
+.ait-recent-row.is-dimmed .ait-recent-title {
+  opacity: 0.64;
+}
+.ait-recent-row.is-matched .ait-recent-title {
+  opacity: 1;
+  font-weight: 500;
+}
+.ait-recent-date {
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  color: var(--ait-subtle);
+  white-space: nowrap;
+}
+.ait-recent-title {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--c-ink);
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: opacity 0.22s ease;
+}
+.ait-recent-status {
+  font-size: 11px;
+  line-height: 1.4;
+  text-align: right;
+  white-space: nowrap;
+}
+.ait-rst-working {
+  color: var(--ait-sage-text);
+  font-weight: 500;
+}
+.ait-rst-waiting {
+  color: var(--ait-gold-text);
+  font-weight: 500;
+}
+.ait-rst-done {
+  color: var(--ait-subtle);
+  font-weight: 400;
+}
+
+/* Bottom 1-line Editorial Footnote (Fallback when recentItems is empty) */
 .ait-foot {
   margin-top: 14px;
   padding-top: 9px;
@@ -1520,12 +1708,37 @@ html.is-dark .ait-wrap {
   }
 }
 .ait-mob-hub {
+  width: 100%;
+  text-align: left;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   min-height: 44px;
   padding: 4px 0 12px;
+}
+.ait-mob-hub::after,
+.ait-mob-row::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 2px;
+  width: 24px;
+  height: 1.5px;
+  border-radius: 1px;
+  background: var(--ait-gold);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 0.2s ease,
+    transform 0.22s var(--ease-studio);
+}
+.ait-mob-hub.is-selected::after,
+.ait-mob-row.is-selected::after {
+  transform: scaleX(1);
+  opacity: 1;
 }
 .ait-mob-left {
   display: flex;
@@ -1556,6 +1769,8 @@ html.is-dark .ait-wrap {
   display: none;
 }
 .ait-mob-row {
+  width: 100%;
+  text-align: left;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1568,6 +1783,14 @@ html.is-dark .ait-wrap {
 }
 .ait-wrap[data-team-mode="idle"] .ait-mob-row .ait-bot-slot {
   opacity: 0.72;
+}
+.ait-wrap[data-selected-role] .ait-mob-hub:not(.is-selected) .ait-bot-slot,
+.ait-wrap[data-selected-role] .ait-mob-row:not(.is-selected) .ait-bot-slot {
+  opacity: 0.34;
+}
+.ait-wrap[data-selected-role] .ait-mob-hub.is-selected .ait-bot-slot,
+.ait-wrap[data-selected-role] .ait-mob-row.is-selected .ait-bot-slot {
+  opacity: 1;
 }
 .ait-mob-title {
   font-size: 13px;
@@ -4540,7 +4763,14 @@ html.is-dark .lb-img {
   .ait-pin-breathe,
   .ait-mob-pulse,
   .dm-accent,
-  .ait-bot-slot {
+  .ait-bot-slot,
+  .ait-recent-row,
+  .ait-recent-row::before,
+  .ait-recent-title,
+  .ait-hub-row::after,
+  .ait-org-col::after,
+  .ait-mob-hub::after,
+  .ait-mob-row::after {
     animation: none !important;
     transition: none !important;
   }

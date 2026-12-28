@@ -7,7 +7,22 @@ export const VALID_AVATARS = new Set([
   "vera",
 ]);
 
+export const VALID_ROLE_IDS = new Set([
+  "cto",
+  "ux",
+  "arch",
+  "dev",
+  "doc",
+  "qa",
+]);
+
 export const VALID_STATUSES = new Set(["working", "waiting", "idle"]);
+
+export const VALID_RECENT_ITEM_STATUSES = new Set([
+  "working",
+  "waiting",
+  "done",
+]);
 
 const FORBIDDEN_PROTO_KEYS = new Set([
   "__proto__",
@@ -16,6 +31,14 @@ const FORBIDDEN_PROTO_KEYS = new Set([
 ]);
 
 export const DEFAULT_STALE_MINUTES = 30;
+
+const DATE_TOKEN_RE = /^[0-9./-]{1,10}$/;
+
+function defaultRecentStatusLabel(status) {
+  if (status === "working") return "推进中";
+  if (status === "waiting") return "待确认";
+  return "已上线";
+}
 
 export function isAllowedLiveStatusUrl(raw) {
   if (typeof raw !== "string") return false;
@@ -59,7 +82,76 @@ export function sanitizePublicText(raw, maxLen = 40) {
     .replace(/\s+/g, " ")
     .trim();
   if (!clean) return "";
-  return clean.length > maxLen ? clean.slice(0, maxLen) : clean;
+  const chars = Array.from(clean);
+  return chars.length > maxLen ? chars.slice(0, maxLen).join("").trim() : clean;
+}
+
+export function sanitizeRecentItems(rawItems, maxItems = 3) {
+  if (!Array.isArray(rawItems)) return [];
+  const cap = Math.max(0, Number(maxItems) || 3);
+  const out = [];
+  for (const entry of rawItems) {
+    if (out.length >= cap) break;
+    if (!entry || typeof entry !== "object") continue;
+
+    const rawStatus = Object.hasOwn(entry, "status") ? entry.status : "";
+    if (
+      typeof rawStatus !== "string" ||
+      FORBIDDEN_PROTO_KEYS.has(rawStatus) ||
+      !VALID_RECENT_ITEM_STATUSES.has(rawStatus)
+    ) {
+      continue;
+    }
+
+    const rawTitle = Object.hasOwn(entry, "title") ? entry.title : "";
+    if (typeof rawTitle !== "string" || FORBIDDEN_PROTO_KEYS.has(rawTitle.trim())) {
+      continue;
+    }
+    const title = sanitizePublicText(rawTitle, 32);
+    if (!title) continue;
+
+    const rawDate = Object.hasOwn(entry, "date") ? entry.date : "";
+    const date = sanitizePublicText(rawDate, 10);
+    if (!date || FORBIDDEN_PROTO_KEYS.has(date) || !DATE_TOKEN_RE.test(date)) {
+      continue;
+    }
+
+    const rawLabel = Object.hasOwn(entry, "statusLabel")
+      ? entry.statusLabel
+      : "";
+    const cleanLabel =
+      typeof rawLabel === "string" && !FORBIDDEN_PROTO_KEYS.has(rawLabel.trim())
+        ? sanitizePublicText(rawLabel, 8)
+        : "";
+    const statusLabel = cleanLabel || defaultRecentStatusLabel(rawStatus);
+
+    const roles = [];
+    const seenRoles = new Set();
+    if (Object.hasOwn(entry, "roles") && Array.isArray(entry.roles)) {
+      for (const r of entry.roles) {
+        if (
+          typeof r !== "string" ||
+          FORBIDDEN_PROTO_KEYS.has(r) ||
+          !VALID_ROLE_IDS.has(r) ||
+          seenRoles.has(r)
+        ) {
+          continue;
+        }
+        seenRoles.add(r);
+        roles.push(r);
+        if (roles.length >= 6) break;
+      }
+    }
+
+    out.push({
+      date,
+      title,
+      status: rawStatus,
+      statusLabel,
+      roles,
+    });
+  }
+  return out;
 }
 
 export function formatRelativeTimeZh(updatedAt, now = Date.now()) {
@@ -173,6 +265,13 @@ export function applyLivePayload(baseConfig, payload, now = Date.now()) {
     baseConfig.recentUpdate ||
     "体验细节更新";
 
+  const liveRecentItems = Object.hasOwn(payload, "recentItems")
+    ? sanitizeRecentItems(payload.recentItems, 3)
+    : [];
+  const baseRecentItems = sanitizeRecentItems(baseConfig.recentItems, 3);
+  const recentItems =
+    liveRecentItems.length > 0 ? liveRecentItems : baseRecentItems;
+
   const firstWorkingMember = members.find((m) => m.status === "working");
   const firstWaitingMember = members.find((m) => m.status === "waiting");
   const liveHeadline =
@@ -209,16 +308,26 @@ export function applyLivePayload(baseConfig, payload, now = Date.now()) {
       ? "刚刚同步"
       : `${rel}同步`;
 
+  const syncSourceText = isAllIdle
+    ? rel
+      ? `待机快照 · ${rel}`
+      : "待机快照"
+    : rel === "刚刚"
+      ? "10 分钟定时同步 · 刚刚"
+      : `10 分钟定时同步 · ${rel}`;
+
   return {
     lead,
     members,
     recentUpdate,
+    recentItems,
     isStale,
     isAllIdle,
     barMode,
     barCountText,
     barSubText,
     syncMetaText,
+    syncSourceText,
     relText: rel,
     trioAvatars: pickMiniTrioAvatars(lead, members),
   };

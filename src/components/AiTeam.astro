@@ -2,7 +2,10 @@
 import {
   buildStaticViewState,
   isAllowedLiveStatusUrl,
+  sanitizeRecentItems,
   type AiTeamConfig,
+  type AiTeamMember,
+  type AiTeamRecentItemStatus,
   type AiTeamStatus,
 } from "../lib/ai-team";
 
@@ -15,6 +18,7 @@ const view = buildStaticViewState(config);
 const safeLiveUrl = isAllowedLiveStatusUrl(config.liveStatusUrl)
   ? config.liveStatusUrl.trim()
   : "";
+const initialRecentItems = sanitizeRecentItems(config.recentItems, 3);
 const statusByAvatar = new Map(
   [config.lead, ...config.members].map((r) => [r.avatar, r.status]),
 );
@@ -65,6 +69,18 @@ function statusToneClass(st: AiTeamStatus): string {
   return "ait-st-idle";
 }
 
+function recentStatusToneClass(st: AiTeamRecentItemStatus): string {
+  if (st === "working") return "ait-rst-working";
+  if (st === "waiting") return "ait-rst-waiting";
+  return "ait-rst-done";
+}
+
+function roleTooltip(member: AiTeamMember): string {
+  return member.activity
+    ? `${member.nickname} · ${member.role} — ${member.activity}`
+    : `${member.nickname} · ${member.role}`;
+}
+
 function pinClass(st: AiTeamStatus): string {
   if (st === "working") return "ait-pin ait-pin-sage ait-pin-breathe";
   if (st === "waiting") return "ait-pin ait-pin-gold ait-pin-breathe";
@@ -82,6 +98,7 @@ const clientPayload = JSON.stringify({
   staleAfterMinutes: config.staleAfterMinutes,
   liveStatusUrl: safeLiveUrl,
   recentUpdate: config.recentUpdate,
+  recentItems: initialRecentItems,
   updatedAt: config.updatedAt,
   lead: config.lead,
   members: config.members,
@@ -216,27 +233,30 @@ const clientPayload = JSON.stringify({
     <!-- Desktop Two-Layer Frameless Org Tree -->
     <div class="ait-org-desktop">
       <!-- Layer 1: Centered Hub Lead (Kino) -->
-      <div
-        class="ait-hub-row"
+      <button
+        type="button"
+        class="ait-hub-row ait-role-btn"
         data-ait-lead
+        data-ait-role={config.lead.id}
         data-status={config.lead.status}
+        aria-pressed="false"
+        title={roleTooltip(config.lead)}
       >
         <span
           class="ait-bot-slot ait-bot-hub"
           data-ait-lead-bot
-          role="img"
-          aria-label={`${config.lead.nickname} 点阵标识`}
+          aria-hidden="true"
         >
           <svg viewBox="0 0 48 48">
             <use href={`#dm-${config.lead.avatar}`} />
           </svg>
         </span>
-        <div class="ait-hub-copy">
-          <div class="ait-hub-l1">
+        <span class="ait-hub-copy">
+          <span class="ait-hub-l1">
             <span class="ait-hub-name">{config.lead.nickname}</span>
             <span class="ait-hub-role">{config.lead.role}</span>
-          </div>
-          <div
+          </span>
+          <span
             class:list={["ait-hub-l2", statusToneClass(config.lead.status)]}
             data-ait-lead-status-wrap
           >
@@ -244,9 +264,9 @@ const clientPayload = JSON.stringify({
             <span data-ait-lead-status>
               {leadStatusText(config.lead.status, config.lead.activity)}
             </span>
-          </div>
-        </div>
-      </div>
+          </span>
+        </span>
+      </button>
 
       <!-- Continuous Architectural Hairline Org Tree (5 dynamic branches) -->
       <svg
@@ -296,25 +316,27 @@ const clientPayload = JSON.stringify({
       <div class="ait-org-row">
         {
           config.members.slice(0, 5).map((member) => (
-            <div
-              class="ait-org-col"
+            <button
+              type="button"
+              class="ait-org-col ait-role-btn"
               data-ait-col={member.id}
+              data-ait-role={member.id}
               data-status={member.status}
-              title={member.activity || member.role}
+              aria-pressed="false"
+              title={roleTooltip(member)}
             >
               <span
                 class="ait-bot-slot ait-bot-mem"
                 data-ait-mem-bot={member.id}
-                role="img"
-                aria-label={`${member.nickname} 点阵标识`}
+                aria-hidden="true"
               >
                 <svg viewBox="0 0 48 48">
                   <use href={`#dm-${member.avatar}`} />
                 </svg>
               </span>
-              <div class="ait-mem-name">{member.nickname}</div>
-              <div class="ait-mem-role">{member.role}</div>
-              <div
+              <span class="ait-mem-name">{member.nickname}</span>
+              <span class="ait-mem-role">{member.role}</span>
+              <span
                 class:list={["ait-mem-status", statusToneClass(member.status)]}
                 data-ait-mem-status-wrap={member.id}
               >
@@ -326,12 +348,12 @@ const clientPayload = JSON.stringify({
                 <span data-ait-mem-status={member.id}>
                   {statusLabel(member.status)}
                 </span>
-              </div>
+              </span>
               <span
                 class={dashClass(member.status)}
                 data-ait-mem-dash={member.id}
               />
-            </div>
+            </button>
           ))
         }
       </div>
@@ -339,17 +361,17 @@ const clientPayload = JSON.stringify({
 
     <!-- Mobile Frameless Vertical Org Tree (<= 620px) -->
     <div class="ait-org-mobile">
-      <div
-        class="ait-mob-hub"
+      <button
+        type="button"
+        class="ait-mob-hub ait-role-btn"
         data-ait-mob-lead
+        data-ait-role={config.lead.id}
         data-status={config.lead.status}
+        aria-pressed="false"
+        title={roleTooltip(config.lead)}
       >
-        <div class="ait-mob-left">
-          <span
-            class="ait-bot-slot ait-bot-mob"
-            role="img"
-            aria-label={`${config.lead.nickname} 点阵标识`}
-          >
+        <span class="ait-mob-left">
+          <span class="ait-bot-slot ait-bot-mob" aria-hidden="true">
             <svg viewBox="0 0 48 48">
               <use href={`#dm-${config.lead.avatar}`} />
             </svg>
@@ -358,7 +380,7 @@ const clientPayload = JSON.stringify({
             <strong>{config.lead.nickname}</strong>
             <span class="ait-mob-role">{config.lead.role}</span>
           </span>
-        </div>
+        </span>
         <span
           class:list={["ait-mob-st", statusToneClass(config.lead.status)]}
           data-ait-mob-lead-status-wrap
@@ -369,23 +391,23 @@ const clientPayload = JSON.stringify({
           ></span>
           <span data-ait-mob-lead-status>{statusLabel(config.lead.status)}</span>
         </span>
-      </div>
+      </button>
 
       <div class="ait-mob-trunk">
         <span class="ait-mob-pulse" aria-hidden="true"></span>
         {
           config.members.slice(0, 5).map((member) => (
-            <div
-              class="ait-mob-row"
+            <button
+              type="button"
+              class="ait-mob-row ait-role-btn"
               data-ait-mob-row={member.id}
+              data-ait-role={member.id}
               data-status={member.status}
+              aria-pressed="false"
+              title={roleTooltip(member)}
             >
-              <div class="ait-mob-left">
-                <span
-                  class="ait-bot-slot ait-bot-mob"
-                  role="img"
-                  aria-label={`${member.nickname} 点阵标识`}
-                >
+              <span class="ait-mob-left">
+                <span class="ait-bot-slot ait-bot-mob" aria-hidden="true">
                   <svg viewBox="0 0 48 48">
                     <use href={`#dm-${member.avatar}`} />
                   </svg>
@@ -394,7 +416,7 @@ const clientPayload = JSON.stringify({
                   <strong>{member.nickname}</strong>
                   <span class="ait-mob-role">{member.role}</span>
                 </span>
-              </div>
+              </span>
               <span
                 class:list={["ait-mob-st", statusToneClass(member.status)]}
                 data-ait-mob-status-wrap={member.id}
@@ -408,20 +430,60 @@ const clientPayload = JSON.stringify({
                   {statusLabel(member.status)}
                 </span>
               </span>
-            </div>
+            </button>
           ))
         }
       </div>
     </div>
 
-    <!-- Bottom 1-line Editorial Footnote -->
-    <div class="ait-foot">
+    <!-- Frameless Minimal Recent Items List (2-3 Swiss rows) -->
+    <div
+      class="ait-recent"
+      data-ait-recent-wrap
+      hidden={initialRecentItems.length === 0}
+    >
+      <div class="ait-recent-head">
+        <span class="ait-recent-kicker" data-ait-recent-kicker>近期事项</span>
+        <span class="ait-recent-meta" data-ait-sync-meta>
+          {view.syncMetaText}
+        </span>
+      </div>
+      <ul class="ait-recent-list" data-ait-recent-list>
+        {
+          initialRecentItems.map((item) => (
+            <li
+              class="ait-recent-row"
+              data-ait-recent-row
+              data-roles={item.roles.join(",")}
+            >
+              <span class="ait-recent-date">{item.date}</span>
+              <span class="ait-recent-title">{item.title}</span>
+              <span
+                class:list={[
+                  "ait-recent-status",
+                  recentStatusToneClass(item.status),
+                ]}
+              >
+                {item.statusLabel}
+              </span>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+
+    <!-- Backward-Compatible 1-Line Editorial Footnote (Fallback when recentItems is empty) -->
+    <div
+      class="ait-foot"
+      data-ait-foot-wrap
+      hidden={initialRecentItems.length > 0}
+    >
       <span>
         近期更新 · <span class="ait-foot-em" data-ait-recent>
           {config.recentUpdate}
         </span>
       </span>
-      <span data-ait-sync-meta>{view.syncMetaText}</span>
+      <span data-ait-foot-meta>{view.syncMetaText}</span>
     </div>
   </div>
 </div>
@@ -487,6 +549,12 @@ const clientPayload = JSON.stringify({
       );
     };
 
+    var FORBIDDEN_KEY = Object.assign(Object.create(null), {
+      __proto__: 1,
+      constructor: 1,
+      prototype: 1,
+    });
+
     // Strict URL whitelist: same-origin path (/...) or https://gist.githubusercontent.com/...
     function isAllowedLiveUrl(raw) {
       if (typeof raw !== "string") return false;
@@ -523,6 +591,19 @@ const clientPayload = JSON.stringify({
       waiting: 1,
       idle: 1,
     });
+    var VALID_RECENT_STATUS = Object.assign(Object.create(null), {
+      working: 1,
+      waiting: 1,
+      done: 1,
+    });
+    var VALID_ROLE = Object.assign(Object.create(null), {
+      cto: 1,
+      ux: 1,
+      arch: 1,
+      dev: 1,
+      doc: 1,
+      qa: 1,
+    });
     var VALID_AVATAR = Object.assign(Object.create(null), {
       kino: 1,
       milo: 1,
@@ -531,6 +612,7 @@ const clientPayload = JSON.stringify({
       sora: 1,
       vera: 1,
     });
+    var DATE_TOKEN_RE = /^[0-9./-]{1,10}$/;
 
     function sanitizeText(v, maxLen) {
       if (typeof v !== "string") return "";
@@ -538,7 +620,90 @@ const clientPayload = JSON.stringify({
         .replace(/[\u0000-\u001f\u007f]/g, " ")
         .replace(/\s+/g, " ")
         .trim();
-      return s.length > maxLen ? s.slice(0, maxLen) : s;
+      if (!s) return "";
+      var chars = Array.from(s);
+      return chars.length > maxLen ? chars.slice(0, maxLen).join("").trim() : s;
+    }
+
+    function defaultRecentStatusLabel(st) {
+      if (st === "working") return "推进中";
+      if (st === "waiting") return "待确认";
+      return "已上线";
+    }
+
+    function recentStatusToneClass(st) {
+      if (st === "working") return "ait-rst-working";
+      if (st === "waiting") return "ait-rst-waiting";
+      return "ait-rst-done";
+    }
+
+    function sanitizeRecentItems(rawItems) {
+      if (!Array.isArray(rawItems)) return [];
+      var out = [];
+      for (var i = 0; i < rawItems.length && out.length < 3; i++) {
+        var entry = rawItems[i];
+        if (!entry || typeof entry !== "object") continue;
+
+        var st = hasOwn(entry, "status") ? entry.status : "";
+        if (
+          typeof st !== "string" ||
+          hasOwn(FORBIDDEN_KEY, st) ||
+          !hasOwn(VALID_RECENT_STATUS, st)
+        ) {
+          continue;
+        }
+
+        var rawTitle = hasOwn(entry, "title") ? entry.title : "";
+        if (
+          typeof rawTitle !== "string" ||
+          hasOwn(FORBIDDEN_KEY, rawTitle.trim())
+        ) {
+          continue;
+        }
+        var title = sanitizeText(rawTitle, 32);
+        if (!title) continue;
+
+        var rawDate = hasOwn(entry, "date") ? entry.date : "";
+        var date = sanitizeText(rawDate, 10);
+        if (!date || hasOwn(FORBIDDEN_KEY, date) || !DATE_TOKEN_RE.test(date)) {
+          continue;
+        }
+
+        var rawLabel = hasOwn(entry, "statusLabel") ? entry.statusLabel : "";
+        var cleanLabel =
+          typeof rawLabel === "string" &&
+          !hasOwn(FORBIDDEN_KEY, rawLabel.trim())
+            ? sanitizeText(rawLabel, 8)
+            : "";
+        var statusLabelText = cleanLabel || defaultRecentStatusLabel(st);
+
+        var roles = [];
+        var seen = Object.create(null);
+        if (hasOwn(entry, "roles") && Array.isArray(entry.roles)) {
+          for (var j = 0; j < entry.roles.length && roles.length < 6; j++) {
+            var r = entry.roles[j];
+            if (
+              typeof r !== "string" ||
+              hasOwn(FORBIDDEN_KEY, r) ||
+              !hasOwn(VALID_ROLE, r) ||
+              hasOwn(seen, r)
+            ) {
+              continue;
+            }
+            seen[r] = 1;
+            roles.push(r);
+          }
+        }
+
+        out.push({
+          date: date,
+          title: title,
+          status: st,
+          statusLabel: statusLabelText,
+          roles: roles,
+        });
+      }
+      return out;
     }
 
     function formatRelZh(tsMs, nowMs) {
@@ -574,6 +739,143 @@ const clientPayload = JSON.stringify({
       if (st === "working") return "ait-mem-dash ait-dash-sage";
       if (st === "waiting") return "ait-mem-dash ait-dash-gold";
       return "ait-mem-dash ait-dash-none";
+    }
+
+    function roleDescText(r) {
+      if (!r) return "近期事项";
+      return r.activity
+        ? r.nickname + " · " + r.role + " — " + r.activity
+        : r.nickname + " · " + r.role;
+    }
+
+    // Track current role state for dot-matrix selection linkage
+    var roleStateById = Object.create(null);
+    function seedRoles(lead, members) {
+      var list = [lead].concat(members || []);
+      for (var i = 0; i < list.length; i++) {
+        var r = list[i];
+        if (r && typeof r.id === "string" && hasOwn(VALID_ROLE, r.id)) {
+          roleStateById[r.id] = {
+            id: r.id,
+            nickname: r.nickname,
+            role: r.role,
+            avatar: r.avatar,
+            status: r.status,
+            activity: r.activity || "",
+          };
+        }
+      }
+    }
+    seedRoles(CONFIG.lead, CONFIG.members);
+
+    var selectedRoleId = null;
+
+    function applyRoleSelection(nextRoleId) {
+      selectedRoleId =
+        typeof nextRoleId === "string" && hasOwn(VALID_ROLE, nextRoleId)
+          ? nextRoleId
+          : null;
+
+      if (selectedRoleId) {
+        root.setAttribute("data-selected-role", selectedRoleId);
+      } else {
+        root.removeAttribute("data-selected-role");
+      }
+
+      var roleBtns = root.querySelectorAll("[data-ait-role]");
+      for (var b = 0; b < roleBtns.length; b++) {
+        var btn = roleBtns[b];
+        var isSel =
+          Boolean(selectedRoleId) &&
+          btn.getAttribute("data-ait-role") === selectedRoleId;
+        btn.setAttribute("aria-pressed", String(isSel));
+        btn.classList.toggle("is-selected", isSel);
+      }
+
+      var kickerEl = root.querySelector("[data-ait-recent-kicker]");
+      if (kickerEl) {
+        if (selectedRoleId && hasOwn(roleStateById, selectedRoleId)) {
+          kickerEl.textContent = roleDescText(roleStateById[selectedRoleId]);
+          kickerEl.classList.add("is-role-active");
+        } else {
+          kickerEl.textContent = "近期事项";
+          kickerEl.classList.remove("is-role-active");
+        }
+      }
+
+      var rows = root.querySelectorAll("[data-ait-recent-row]");
+      for (var i = 0; i < rows.length; i++) {
+        var row = rows[i];
+        if (!selectedRoleId) {
+          row.classList.remove("is-dimmed");
+          row.classList.remove("is-matched");
+          continue;
+        }
+        var rolesAttr = row.getAttribute("data-roles") || "";
+        var roleList = rolesAttr ? rolesAttr.split(",") : [];
+        var matched = roleList.indexOf(selectedRoleId) >= 0;
+        row.classList.toggle("is-matched", matched);
+        row.classList.toggle("is-dimmed", !matched);
+      }
+    }
+
+    var allRoleButtons = root.querySelectorAll("[data-ait-role]");
+    for (var rb = 0; rb < allRoleButtons.length; rb++) {
+      (function (btn) {
+        btn.addEventListener("click", function () {
+          var rid = btn.getAttribute("data-ait-role") || "";
+          if (!hasOwn(VALID_ROLE, rid)) return;
+          applyRoleSelection(selectedRoleId === rid ? null : rid);
+        });
+      })(allRoleButtons[rb]);
+    }
+
+    // Safely render recentItems via DOM createElement + textContent only
+    function renderRecentItems(items) {
+      var wrapEl = root.querySelector("[data-ait-recent-wrap]");
+      var listEl = root.querySelector("[data-ait-recent-list]");
+      var footWrapEl = root.querySelector("[data-ait-foot-wrap]");
+      if (!wrapEl || !listEl) return;
+
+      if (!Array.isArray(items) || items.length === 0) {
+        wrapEl.hidden = true;
+        if (footWrapEl) footWrapEl.hidden = false;
+        return;
+      }
+
+      while (listEl.firstChild) {
+        listEl.removeChild(listEl.firstChild);
+      }
+
+      for (var i = 0; i < items.length; i++) {
+        var item = items[i];
+        var li = document.createElement("li");
+        li.className = "ait-recent-row";
+        li.setAttribute("data-ait-recent-row", "");
+        li.setAttribute("data-roles", item.roles.join(","));
+
+        var dateSpan = document.createElement("span");
+        dateSpan.className = "ait-recent-date";
+        dateSpan.textContent = item.date;
+
+        var titleSpan = document.createElement("span");
+        titleSpan.className = "ait-recent-title";
+        titleSpan.textContent = item.title;
+
+        var stSpan = document.createElement("span");
+        stSpan.className =
+          "ait-recent-status " + recentStatusToneClass(item.status);
+        stSpan.textContent = item.statusLabel;
+
+        li.appendChild(dateSpan);
+        li.appendChild(titleSpan);
+        li.appendChild(stSpan);
+        listEl.appendChild(li);
+      }
+
+      wrapEl.hidden = false;
+      if (footWrapEl) footWrapEl.hidden = true;
+      applyRoleSelection(selectedRoleId);
     }
 
     function pickTrio(lead, members) {
@@ -629,13 +931,7 @@ const clientPayload = JSON.stringify({
       var incomingMap = Object.create(null);
       function recordIncoming(entry) {
         if (!entry || typeof entry.id !== "string") return;
-        if (
-          entry.id === "__proto__" ||
-          entry.id === "constructor" ||
-          entry.id === "prototype"
-        ) {
-          return;
-        }
+        if (hasOwn(FORBIDDEN_KEY, entry.id)) return;
         incomingMap[entry.id] = entry;
       }
       if (payload.lead) recordIncoming(payload.lead);
@@ -663,6 +959,8 @@ const clientPayload = JSON.stringify({
 
       var lead = resolveRole(CONFIG.lead);
       var members = CONFIG.members.map(resolveRole);
+      seedRoles(lead, members);
+
       var all = [lead].concat(members);
       var workingCount = all.filter(function (r) {
         return r.status === "working";
@@ -713,7 +1011,7 @@ const clientPayload = JSON.stringify({
           : liveHeadline;
       }
 
-      // Update mini trio dot-matrix <use> references & signal-core status (zero innerHTML)
+      // Update mini trio dot-matrix <use> references & signal-core status via attributes only
       var trio = pickTrio(lead, members);
       var statusByAvatar = Object.create(null);
       for (var a = 0; a < all.length; a++) {
@@ -740,7 +1038,10 @@ const clientPayload = JSON.stringify({
       var leadWrap = root.querySelector("[data-ait-lead-status-wrap]");
       var leadPin = root.querySelector("[data-ait-lead-pin]");
       var leadTxt = root.querySelector("[data-ait-lead-status]");
-      if (leadRow) leadRow.setAttribute("data-status", lead.status);
+      if (leadRow) {
+        leadRow.setAttribute("data-status", lead.status);
+        leadRow.setAttribute("title", roleDescText(lead));
+      }
       if (leadWrap) {
         leadWrap.className = "ait-hub-l2 " + toneClass(lead.status);
       }
@@ -763,7 +1064,10 @@ const clientPayload = JSON.stringify({
       var mobLeadWrap = root.querySelector("[data-ait-mob-lead-status-wrap]");
       var mobLeadPin = root.querySelector("[data-ait-mob-lead-pin]");
       var mobLeadTxt = root.querySelector("[data-ait-mob-lead-status]");
-      if (mobLead) mobLead.setAttribute("data-status", lead.status);
+      if (mobLead) {
+        mobLead.setAttribute("data-status", lead.status);
+        mobLead.setAttribute("title", roleDescText(lead));
+      }
       if (mobLeadWrap) {
         mobLeadWrap.className = "ait-mob-st " + toneClass(lead.status);
       }
@@ -788,7 +1092,7 @@ const clientPayload = JSON.stringify({
         var dash = root.querySelector('[data-ait-mem-dash="' + m.id + '"]');
         if (col) {
           col.setAttribute("data-status", m.status);
-          col.setAttribute("title", m.activity || m.role);
+          col.setAttribute("title", roleDescText(m));
         }
         if (stWrap) {
           stWrap.className = "ait-mem-status " + toneClass(m.status);
@@ -806,7 +1110,10 @@ const clientPayload = JSON.stringify({
         );
         var mobPin = root.querySelector('[data-ait-mob-pin="' + m.id + '"]');
         var mobTxt = root.querySelector('[data-ait-mob-status="' + m.id + '"]');
-        if (mobRow) mobRow.setAttribute("data-status", m.status);
+        if (mobRow) {
+          mobRow.setAttribute("data-status", m.status);
+          mobRow.setAttribute("title", roleDescText(m));
+        }
         if (mobWrap) {
           mobWrap.className = "ait-mob-st " + toneClass(m.status);
         }
@@ -817,24 +1124,36 @@ const clientPayload = JSON.stringify({
         if (mobTxt) mobTxt.textContent = statusLabel(m.status);
       });
 
-      // Update footnote
+      // Update recent items list (strictly sanitized DOM nodes) or fallback footnote
+      var liveItems = hasOwn(payload, "recentItems")
+        ? sanitizeRecentItems(payload.recentItems)
+        : [];
+      if (liveItems.length > 0) {
+        renderRecentItems(liveItems);
+      }
+
       var recentEl = root.querySelector("[data-ait-recent]");
-      var metaEl = root.querySelector("[data-ait-sync-meta]");
       var nextRecent =
         sanitizeText(payload.recentUpdate, 36) || CONFIG.recentUpdate;
       if (recentEl && nextRecent) recentEl.textContent = nextRecent;
-      if (metaEl) {
-        metaEl.textContent = isAllIdle
-          ? rel
-            ? "待机快照 · " + rel
-            : "待机快照"
-          : rel === "刚刚"
-            ? "刚刚同步"
-            : rel + "同步";
-      }
+
+      var syncLabel = isAllIdle
+        ? rel
+          ? "待机快照 · " + rel
+          : "待机快照"
+        : rel === "刚刚"
+          ? "10 分钟定时同步 · 刚刚"
+          : "10 分钟定时同步 · " + rel;
+
+      var metaEl = root.querySelector("[data-ait-sync-meta]");
+      var footMetaEl = root.querySelector("[data-ait-foot-meta]");
+      if (metaEl) metaEl.textContent = syncLabel;
+      if (footMetaEl) footMetaEl.textContent = syncLabel;
+
+      applyRoleSelection(selectedRoleId);
     }
 
-    // Read-only live fetch ONLY when liveStatusUrl is explicitly configured & whitelisted
+    // Single lightweight read-only fetch on page load ONLY (no background polling)
     var liveUrl = CONFIG.liveStatusUrl || "";
     if (!liveUrl || !isAllowedLiveUrl(liveUrl) || typeof window.fetch !== "function") {
       return;

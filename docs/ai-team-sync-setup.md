@@ -1,28 +1,31 @@
-# AI 团队准实时状态同步配置指南
+# AI 团队 10 分钟定时同步配置指南（3 分钟接通 GitHub Gist）
 
-本机制采用「**构建期 Obsidian 静态快照 + 本地 4 层 Fail-Closed 脱敏采集 + GitHub Gist 准实时只读拉取**」架构：
+本机制采用「**构建期静态快照 + 本机每 10 分钟 4 层 Fail-Closed 脱敏推送（GitHub Gist）+ 前端首屏单次轻量只读拉取**」架构：
 
-- 默认情况下（`liveStatusUrl: ""`），站点零外网请求，直接展示 `pages/team.md` 中的静态快照。
-- 配置好 GitHub Gist 后，本地脚本每 10 分钟静默采集白名单会话状态，经 4 层脱敏过滤后生成约 0.8 KB 的纯公开 JSON 并更新 Gist；前端自动拉取，超过 `staleAfterMinutes`（默认 30 分钟）未更新时自动降级为「待命中」。
+- **前端零后台轮询**：浏览器仅在页面加载时（且 `liveStatusUrl` 通过严格白名单校验时）执行 **1 次** `fetch(..., { cache: "no-store", redirect: "manual" })`，不做 60 秒高频轮询。
+- **默认零外网请求**：当 `liveStatusUrl: ""` 时不发起任何网络请求，直接展示 `pages/team.md` 中的静态快照与近期事项。
+- **自动降级待机态**：超过 `staleAfterMinutes`（默认 `30` 分钟）未更新时，页面自动静默切回「待命中」，避免过期状态误导。
 
 ---
 
-## 三步启用 GitHub Gist 准实时同步
+## 3 分钟接通本机 10 分钟定时同步到 GitHub Gist
 
-### 第 1 步：创建一个公开 Gist 与最小权限 Token
+### 第 1 步：创建公开 Gist 与最小权限 Token（约 1 分钟）
 
-1. 打开 GitHub Gist，新建一个公开（Public）Gist：
+1. 打开 `https://gist.github.com`，新建一个 **Public（公开）Gist**：
    - 文件名填写：`ai-team-status.json`
    - 初始内容填写：`{}`
-2. 创建完成后记录两项信息：
-   - **Gist ID**：浏览器地址栏最后一段 32 位十六进制字符串（如 `0123456789abcdef0123456789abcdef`）
-   - **Raw URL**：点击文件右上角 **Raw** 按钮，去掉中间的 commit hash 段，保留稳定最新地址：
+2. 创建完成后复制两项信息：
+   - **Gist ID**：浏览器地址栏最后一段 32 位十六进制字符（如 `0123456789abcdef0123456789abcdef`）
+   - **稳定 Raw URL**：点击文件右上角 **Raw**，删掉中间的 commit hash 段，保留始终指向最新版的地址：
      `https://gist.githubusercontent.com/<your-github-username>/<gist-id>/raw/ai-team-status.json`
-3. 在 GitHub Settings → Developer settings → Personal access tokens → Tokens (classic) 中生成一个仅勾选 `gist` 权限的 Token。
+3. 打开 GitHub Settings → Developer settings → Personal access tokens → Tokens (classic)，生成一个**仅勾选 `gist` 权限**的 Token。
 
-### 第 2 步：在仓库根目录 `.env.local` 配置采集参数
+---
 
-在本地 `.env.local`（已被 `.gitignore` 忽略，绝不会提交到仓库）中补充：
+### 第 2 步：在仓库根目录 `.env.local` 写入参数并干跑自检（约 1 分钟）
+
+在仓库根目录 `.env.local`（已被 `.gitignore` 忽略，**绝不入库**）中追加 3 行：
 
 ```dotenv
 AI_TEAM_ALLOWED_CHATS=你的白名单会话标题
@@ -30,34 +33,63 @@ AI_TEAM_GIST_ID=你的32位GistID
 AI_TEAM_GIST_TOKEN=你的仅含gist权限的Token
 ```
 
-> **安全门禁说明**：
-> - 未配置 `AI_TEAM_ALLOWED_CHATS` 时脚本强制 **fail-closed** 拒绝采集，绝不会回退采集全部会话。
-> - 所有输出文案严格映射自内置公开短语白名单，绝不透传原始任务标题、路径、URL、群名或任何 `OBSIDIAN_BLOCKED_TERMS` 命中项。
-> - 状态未变化且距上次推送不足 25 分钟时自动跳过网络请求，避免无效写入。
-
-先用干跑模式验证脱敏输出，再执行一次真实推送：
+先执行只读干跑，确认脱敏后的角色状态与最多 3 条 `recentItems` 完全不含隐私词，再推一次到 Gist：
 
 ```bash
 pnpm status:dry
 pnpm status:sync
 ```
 
-### 第 3 步：将 Raw URL 写入 Obsidian 并开启定时任务
+> **4 层安全门禁说明**：
+> 1. **Fail-Closed 白名单**：未配置 `AI_TEAM_ALLOWED_CHATS` 时强制拒绝采集；仅精确匹配白名单会话与 6 位核心角色（`cto / ux / arch / dev / doc / qa`），自动丢弃外部或非白名单角色。
+> 2. **近期事项双层 Fail-Closed 脱敏**：未配置 `OBSIDIAN_BLOCKED_TERMS`（或 `PRIVACY_BLOCKLIST`）时自动关闭动态近期事项提取（前端回退 Obsidian SSR 事项，绝不透传原始标题）；启用后若原标题或关联字段命中阻断词、邮箱、路径、URL、密钥/Token、高熵串、非白名单 Bot/称谓、手机号/证件号或工作会话，直接整条丢弃，随后剥离内部前缀/版本号/过程后缀并截断至 `<= 24` 字。
+> 3. **整包复扫拦截**：序列化 JSON 前再次执行全量敏感词与内置阻断规则门禁，命中即中止本地写入与 Gist 推送。
+> 4. **节流与心跳**：`StartInterval = 600`（每 10 分钟执行一次）；状态或近期事项有变化时立即推送，无变化时跳过请求，满 `20` 分钟（每 2 个 10 分钟周期）自动发一次保活心跳，相对前端 `30` 分钟过期降级阈值留出完整 `10` 分钟安全余量。
 
-1. 在 Obsidian 公开博客目录的 `pages/team.md` 中，将 `liveStatusUrl` 改为第 1 步的稳定 Raw URL：
+---
+
+### 第 3 步：写入 Raw URL 并开启 macOS 10 分钟定时任务（约 1 分钟）
+
+1. 在 Obsidian 公开博客目录的 `pages/team.md` 中填入第 1 步得到的稳定 Raw URL，并同步构建发布：
 
    ```yaml
    liveStatusUrl: "https://gist.githubusercontent.com/<your-github-username>/<gist-id>/raw/ai-team-status.json"
    ```
 
-2. 执行 `pnpm sync && pnpm build` 重新发布即可。
-3. （可选）配置 macOS `launchd` 每 10 分钟静默运行（Mac 休眠自动暂停）：
+   ```bash
+   pnpm sync && pnpm build
+   ```
+
+2. 一键生成并加载本机 `launchd` 定时任务（每 **10 分钟 / 600 秒**静默运行，Mac 休眠自动暂停、唤醒自动恢复）：
 
    ```bash
-   cp scripts/launchd/com.boxi.ai-team-sync.plist.example ~/Library/LaunchAgents/com.boxi.ai-team-sync.plist
-   # 将 plist 中的 /path/to/node 与 /path/to/boxizen.github.io 替换为本机实际路径（可用 `which node` 查看）
-   launchctl load ~/Library/LaunchAgents/com.boxi.ai-team-sync.plist
+   NODE_BIN="$(which node)"
+   REPO_DIR="$(pwd)"
+   PLIST_DST="$HOME/Library/LaunchAgents/com.boxi.ai-team-sync.plist"
+
+   sed \
+     -e "s|/path/to/node|${NODE_BIN}|g" \
+     -e "s|/path/to/boxizen.github.io|${REPO_DIR}|g" \
+     scripts/launchd/com.boxi.ai-team-sync.plist.example > "${PLIST_DST}"
+
+   launchctl unload "${PLIST_DST}" 2>/dev/null || true
+   launchctl load -w "${PLIST_DST}"
    ```
+
+3. 常用运维与排障命令：
+
+   ```bash
+   # 查看定时任务是否已加载
+   launchctl list | grep com.boxi.ai-team-sync
+
+   # 查看最近运行日志
+   tail -n 20 /tmp/com.boxi.ai-team-sync.out.log /tmp/com.boxi.ai-team-sync.err.log
+
+   # 临时停止定时任务
+   launchctl unload ~/Library/LaunchAgents/com.boxi.ai-team-sync.plist
+   ```
+
+> 若你的 `orca` CLI 安装在自定义目录（例如 `~/.local/bin`），请将 `PLIST_DST` 中 `EnvironmentVariables.PATH` 补上该目录后再 `unload && load`。
 
 ---
 
