@@ -3,6 +3,7 @@ import { getEntry, render } from "astro:content";
 import StudioLayout from "../layouts/StudioLayout.astro";
 import Hero from "../components/Hero.astro";
 import CareerTimeline from "../components/CareerTimeline.astro";
+import AiTeam from "../components/AiTeam.astro";
 import WorksGallery from "../components/WorksGallery.astro";
 import VideoLightbox from "../components/VideoLightbox.astro";
 import IndexRows, { type IndexRowItem } from "../components/IndexRows.astro";
@@ -29,6 +30,25 @@ if (!page?.data.publish || page.data.draft) {
 }
 const about = page.data;
 const { Content: AboutContent } = await render(page);
+
+const teamPage = await getEntry("pages", "team");
+const aiTeamConfig =
+  teamPage?.data.publish &&
+  !teamPage.data.draft &&
+  teamPage.data.enabled !== false &&
+  teamPage.data.lead &&
+  (teamPage.data.members?.length ?? 0) > 0
+    ? {
+        enabled: true,
+        defaultExpanded: Boolean(teamPage.data.defaultExpanded ?? false),
+        staleAfterMinutes: teamPage.data.staleAfterMinutes ?? 30,
+        liveStatusUrl: teamPage.data.liveStatusUrl ?? "",
+        recentUpdate: teamPage.data.recentUpdate ?? "交互与视觉体验打磨",
+        updatedAt: teamPage.data.updatedAt ?? "",
+        lead: teamPage.data.lead,
+        members: teamPage.data.members,
+      }
+    : null;
 
 const worksPage = await getEntry("pages", "works");
 const works =
@@ -136,6 +156,7 @@ const archivePhotos: ArchivePhoto[] =
           </div>
         )
       }
+      {aiTeamConfig && <AiTeam config={aiTeamConfig} />}
     </div>
   </section>
 

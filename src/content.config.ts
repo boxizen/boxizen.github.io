@@ -100,6 +100,15 @@ const workCategoryItem = z.object({
   code: s.min(1),
 });
 
+const aiTeamMember = z.object({
+  id: s.min(1),
+  nickname: s.min(1),
+  role: s.min(1),
+  avatar: z.enum(["kino", "milo", "vega", "koda", "sora", "vera"]),
+  status: z.enum(["working", "waiting", "idle"]),
+  activity: s.optional(),
+});
+
 const workEntryItem = z.object({
   title: s.min(1),
   displayLines: z.array(s).optional(),
@@ -158,6 +167,17 @@ export const collections = {
       .optional(),
     trips: z.array(travelTrip).optional(),
     wishlist: z.array(travelWishlistItem).optional().default([]),
+    enabled: b.optional(),
+    defaultExpanded: b.optional(),
+    staleAfterMinutes: z.coerce.number().positive().optional(),
+    liveStatusUrl: s.optional(),
+    recentUpdate: s.optional(),
+    updatedAt: z
+      .union([s, z.date()])
+      .transform((v) => (v instanceof Date ? v.toISOString() : v))
+      .optional(),
+    lead: aiTeamMember.optional(),
+    members: z.array(aiTeamMember).optional(),
     updated: date.optional(),
   }),
   posts: collection("posts", {

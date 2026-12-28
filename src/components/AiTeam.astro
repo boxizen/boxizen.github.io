@@ -1,0 +1,885 @@
+---
+import {
+  buildStaticViewState,
+  isAllowedLiveStatusUrl,
+  type AiTeamConfig,
+  type AiTeamStatus,
+} from "../lib/ai-team";
+
+export interface Props {
+  config: AiTeamConfig;
+}
+
+const { config } = Astro.props;
+const view = buildStaticViewState(config);
+const safeLiveUrl = isAllowedLiveStatusUrl(config.liveStatusUrl)
+  ? config.liveStatusUrl.trim()
+  : "";
+const statusByAvatar = new Map(
+  [config.lead, ...config.members].map((r) => [r.avatar, r.status]),
+);
+
+const BRANCH_GEOMETRY = [
+  {
+    x: 50,
+    d: "M 250,0 L 250,12 Q 250,16 246,16 L 54,16 Q 50,16 50,20 L 50,31",
+    delay: "-1.1s",
+  },
+  {
+    x: 150,
+    d: "M 250,0 L 250,12 Q 250,16 246,16 L 154,16 Q 150,16 150,20 L 150,31",
+    delay: "-2.6s",
+  },
+  {
+    x: 250,
+    d: "M 250,0 L 250,31",
+    delay: "-0.5s",
+  },
+  {
+    x: 350,
+    d: "M 250,0 L 250,12 Q 250,16 254,16 L 346,16 Q 350,16 350,20 L 350,31",
+    delay: "-1.9s",
+  },
+  {
+    x: 450,
+    d: "M 250,0 L 250,12 Q 250,16 254,16 L 446,16 Q 450,16 450,20 L 450,31",
+    delay: "-3.1s",
+  },
+];
+
+function statusLabel(st: AiTeamStatus): string {
+  if (st === "working") return "协作中";
+  if (st === "waiting") return "待确认";
+  return "待命";
+}
+
+function leadStatusText(st: AiTeamStatus, activity?: string): string {
+  if (st === "working") return activity ? `协作中 · ${activity}` : "协作中";
+  if (st === "waiting") return activity ? `待确认 · ${activity}` : "待确认";
+  return "待命中";
+}
+
+function statusToneClass(st: AiTeamStatus): string {
+  if (st === "working") return "ait-st-sage";
+  if (st === "waiting") return "ait-st-gold";
+  return "ait-st-idle";
+}
+
+function pinClass(st: AiTeamStatus): string {
+  if (st === "working") return "ait-pin ait-pin-sage ait-pin-breathe";
+  if (st === "waiting") return "ait-pin ait-pin-gold ait-pin-breathe";
+  return "ait-pin ait-pin-idle";
+}
+
+function dashClass(st: AiTeamStatus): string {
+  if (st === "working") return "ait-mem-dash ait-dash-sage";
+  if (st === "waiting") return "ait-mem-dash ait-dash-gold";
+  return "ait-mem-dash ait-dash-none";
+}
+
+const clientPayload = JSON.stringify({
+  defaultExpanded: Boolean(config.defaultExpanded),
+  staleAfterMinutes: config.staleAfterMinutes,
+  liveStatusUrl: safeLiveUrl,
+  recentUpdate: config.recentUpdate,
+  updatedAt: config.updatedAt,
+  lead: config.lead,
+  members: config.members,
+}).replace(/</g, "\\u003c");
+---
+
+<div
+  class="ait-wrap"
+  id="v7-ai-team"
+  data-team-mode={view.isAllIdle ? "idle" : "live"}
+  data-expanded={config.defaultExpanded ? "true" : "false"}
+>
+  <!-- Reusable 7x7 Precision Dot-Matrix Micro-Glyph Symbols (Style 01) -->
+  <svg class="ait-defs" aria-hidden="true" focusable="false">
+    <defs>
+      <!-- Kino: Central Compass Star Matrix -->
+      <symbol id="dm-kino" viewBox="0 0 48 48">
+        <circle cx="6" cy="6" r="0.8" class="dm-ghost" /><circle cx="12" cy="6" r="0.8" class="dm-ghost" /><circle cx="18" cy="6" r="0.8" class="dm-ghost" /><circle cx="24" cy="6" r="1.95" class="dm-ink" /><circle cx="30" cy="6" r="0.8" class="dm-ghost" /><circle cx="36" cy="6" r="0.8" class="dm-ghost" /><circle cx="42" cy="6" r="0.8" class="dm-ghost" />
+        <circle cx="6" cy="12" r="0.8" class="dm-ghost" /><circle cx="12" cy="12" r="0.8" class="dm-ghost" /><circle cx="18" cy="12" r="1.95" class="dm-ink" /><circle cx="24" cy="12" r="0.8" class="dm-ghost" /><circle cx="30" cy="12" r="1.95" class="dm-ink" /><circle cx="36" cy="12" r="0.8" class="dm-ghost" /><circle cx="42" cy="12" r="0.8" class="dm-ghost" />
+        <circle cx="6" cy="18" r="0.8" class="dm-ghost" /><circle cx="12" cy="18" r="1.95" class="dm-ink" /><circle cx="18" cy="18" r="0.8" class="dm-ghost" /><circle cx="24" cy="18" r="1.95" class="dm-ink" /><circle cx="30" cy="18" r="0.8" class="dm-ghost" /><circle cx="36" cy="18" r="1.95" class="dm-ink" /><circle cx="42" cy="18" r="0.8" class="dm-ghost" />
+        <circle cx="6" cy="24" r="1.95" class="dm-ink" /><circle cx="12" cy="24" r="0.8" class="dm-ghost" /><circle cx="18" cy="24" r="1.95" class="dm-ink" /><circle cx="24" cy="24" r="2.25" class="dm-accent" /><circle cx="30" cy="24" r="1.95" class="dm-ink" /><circle cx="36" cy="24" r="0.8" class="dm-ghost" /><circle cx="42" cy="24" r="1.95" class="dm-ink" />
+        <circle cx="6" cy="30" r="0.8" class="dm-ghost" /><circle cx="12" cy="30" r="1.95" class="dm-ink" /><circle cx="18" cy="30" r="0.8" class="dm-ghost" /><circle cx="24" cy="30" r="1.95" class="dm-ink" /><circle cx="30" cy="30" r="0.8" class="dm-ghost" /><circle cx="36" cy="30" r="1.95" class="dm-ink" /><circle cx="42" cy="30" r="0.8" class="dm-ghost" />
+        <circle cx="6" cy="36" r="0.8" class="dm-ghost" /><circle cx="12" cy="36" r="0.8" class="dm-ghost" /><circle cx="18" cy="36" r="1.95" class="dm-ink" /><circle cx="24" cy="36" r="0.8" class="dm-ghost" /><circle cx="30" cy="36" r="1.95" class="dm-ink" /><circle cx="36" cy="36" r="0.8" class="dm-ghost" /><circle cx="42" cy="36" r="0.8" class="dm-ghost" />
+        <circle cx="6" cy="42" r="0.8" class="dm-ghost" /><circle cx="12" cy="42" r="0.8" class="dm-ghost" /><circle cx="18" cy="42" r="0.8" class="dm-ghost" /><circle cx="24" cy="42" r="1.95" class="dm-ink" /><circle cx="30" cy="42" r="0.8" class="dm-ghost" /><circle cx="36" cy="42" r="0.8" class="dm-ghost" /><circle cx="42" cy="42" r="0.8" class="dm-ghost" />
+      </symbol>
+
+      <!-- Milo: Golden-Ratio Ring Dot Matrix -->
+      <symbol id="dm-milo" viewBox="0 0 48 48">
+        <circle cx="6" cy="6" r="0.8" class="dm-ghost" /><circle cx="12" cy="6" r="0.8" class="dm-ghost" /><circle cx="18" cy="6" r="1.95" class="dm-ink" /><circle cx="24" cy="6" r="1.95" class="dm-ink" /><circle cx="30" cy="6" r="1.95" class="dm-ink" /><circle cx="36" cy="6" r="0.8" class="dm-ghost" /><circle cx="42" cy="6" r="0.8" class="dm-ghost" />
+        <circle cx="6" cy="12" r="0.8" class="dm-ghost" /><circle cx="12" cy="12" r="1.95" class="dm-ink" /><circle cx="18" cy="12" r="0.8" class="dm-ghost" /><circle cx="24" cy="12" r="0.8" class="dm-ghost" /><circle cx="30" cy="12" r="0.8" class="dm-ghost" /><circle cx="36" cy="12" r="1.95" class="dm-ink" /><circle cx="42" cy="12" r="0.8" class="dm-ghost" />
+        <circle cx="6" cy="18" r="1.95" class="dm-ink" /><circle cx="12" cy="18" r="0.8" class="dm-ghost" /><circle cx="18" cy="18" r="0.8" class="dm-ghost" /><circle cx="24" cy="18" r="0.8" class="dm-ghost" /><circle cx="30" cy="18" r="0.8" class="dm-ghost" /><circle cx="36" cy="18" r="0.8" class="dm-ghost" /><circle cx="42" cy="18" r="1.95" class="dm-ink" />
+        <circle cx="6" cy="24" r="1.95" class="dm-ink" /><circle cx="12" cy="24" r="0.8" class="dm-ghost" /><circle cx="18" cy="24" r="0.8" class="dm-ghost" /><circle cx="24" cy="24" r="1.95" class="dm-ink" /><circle cx="30" cy="24" r="0.8" class="dm-ghost" /><circle cx="36" cy="24" r="0.8" class="dm-ghost" /><circle cx="42" cy="24" r="1.95" class="dm-ink" />
+        <circle cx="6" cy="30" r="1.95" class="dm-ink" /><circle cx="12" cy="30" r="0.8" class="dm-ghost" /><circle cx="18" cy="30" r="0.8" class="dm-ghost" /><circle cx="24" cy="30" r="0.8" class="dm-ghost" /><circle cx="30" cy="30" r="0.8" class="dm-ghost" /><circle cx="36" cy="30" r="1.95" class="dm-ink" /><circle cx="42" cy="30" r="1.95" class="dm-ink" />
+        <circle cx="6" cy="36" r="0.8" class="dm-ghost" /><circle cx="12" cy="36" r="1.95" class="dm-ink" /><circle cx="18" cy="36" r="0.8" class="dm-ghost" /><circle cx="24" cy="36" r="0.8" class="dm-ghost" /><circle cx="30" cy="36" r="0.8" class="dm-ghost" /><circle cx="36" cy="36" r="2.25" class="dm-accent" /><circle cx="42" cy="36" r="0.8" class="dm-ghost" />
+        <circle cx="6" cy="42" r="0.8" class="dm-ghost" /><circle cx="12" cy="42" r="0.8" class="dm-ghost" /><circle cx="18" cy="42" r="1.95" class="dm-ink" /><circle cx="24" cy="42" r="1.95" class="dm-ink" /><circle cx="30" cy="42" r="1.95" class="dm-ink" /><circle cx="36" cy="42" r="0.8" class="dm-ghost" /><circle cx="42" cy="42" r="0.8" class="dm-ghost" />
+      </symbol>
+
+      <!-- Vega: Structural Layered Architecture Matrix -->
+      <symbol id="dm-vega" viewBox="0 0 48 48">
+        <circle cx="6" cy="6" r="0.8" class="dm-ghost" /><circle cx="12" cy="6" r="0.8" class="dm-ghost" /><circle cx="18" cy="6" r="1.95" class="dm-ink" /><circle cx="24" cy="6" r="1.95" class="dm-ink" /><circle cx="30" cy="6" r="1.95" class="dm-ink" /><circle cx="36" cy="6" r="0.8" class="dm-ghost" /><circle cx="42" cy="6" r="0.8" class="dm-ghost" />
+        <circle cx="6" cy="12" r="0.8" class="dm-ghost" /><circle cx="12" cy="12" r="1.95" class="dm-ink" /><circle cx="18" cy="12" r="0.8" class="dm-ghost" /><circle cx="24" cy="12" r="0.8" class="dm-ghost" /><circle cx="30" cy="12" r="0.8" class="dm-ghost" /><circle cx="36" cy="12" r="1.95" class="dm-ink" /><circle cx="42" cy="12" r="0.8" class="dm-ghost" />
+        <circle cx="6" cy="18" r="1.95" class="dm-ink" /><circle cx="12" cy="18" r="1.95" class="dm-ink" /><circle cx="18" cy="18" r="1.95" class="dm-ink" /><circle cx="24" cy="18" r="2.25" class="dm-accent" /><circle cx="30" cy="18" r="1.95" class="dm-ink" /><circle cx="36" cy="18" r="1.95" class="dm-ink" /><circle cx="42" cy="18" r="1.95" class="dm-ink" />
+        <circle cx="6" cy="24" r="1.95" class="dm-ink" /><circle cx="12" cy="24" r="0.8" class="dm-ghost" /><circle cx="18" cy="24" r="0.8" class="dm-ghost" /><circle cx="24" cy="24" r="1.95" class="dm-ink" /><circle cx="30" cy="24" r="0.8" class="dm-ghost" /><circle cx="36" cy="24" r="0.8" class="dm-ghost" /><circle cx="42" cy="24" r="1.95" class="dm-ink" />
+        <circle cx="6" cy="30" r="1.95" class="dm-ink" /><circle cx="12" cy="30" r="1.95" class="dm-ink" /><circle cx="18" cy="30" r="1.95" class="dm-ink" /><circle cx="24" cy="30" r="1.95" class="dm-ink" /><circle cx="30" cy="30" r="1.95" class="dm-ink" /><circle cx="36" cy="30" r="1.95" class="dm-ink" /><circle cx="42" cy="30" r="1.95" class="dm-ink" />
+        <circle cx="6" cy="36" r="0.8" class="dm-ghost" /><circle cx="12" cy="36" r="1.95" class="dm-ink" /><circle cx="18" cy="36" r="0.8" class="dm-ghost" /><circle cx="24" cy="36" r="0.8" class="dm-ghost" /><circle cx="30" cy="36" r="0.8" class="dm-ghost" /><circle cx="36" cy="36" r="1.95" class="dm-ink" /><circle cx="42" cy="36" r="0.8" class="dm-ghost" />
+        <circle cx="6" cy="42" r="0.8" class="dm-ghost" /><circle cx="12" cy="42" r="0.8" class="dm-ghost" /><circle cx="18" cy="42" r="1.95" class="dm-ink" /><circle cx="24" cy="42" r="1.95" class="dm-ink" /><circle cx="30" cy="42" r="1.95" class="dm-ink" /><circle cx="36" cy="42" r="0.8" class="dm-ghost" /><circle cx="42" cy="42" r="0.8" class="dm-ghost" />
+      </symbol>
+
+      <!-- Koda: Minimalist Code Brackets < > Matrix -->
+      <symbol id="dm-koda" viewBox="0 0 48 48">
+        <circle cx="6" cy="6" r="0.8" class="dm-ghost" /><circle cx="12" cy="6" r="0.8" class="dm-ghost" /><circle cx="18" cy="6" r="0.8" class="dm-ghost" /><circle cx="24" cy="6" r="0.8" class="dm-ghost" /><circle cx="30" cy="6" r="0.8" class="dm-ghost" /><circle cx="36" cy="6" r="0.8" class="dm-ghost" /><circle cx="42" cy="6" r="0.8" class="dm-ghost" />
+        <circle cx="6" cy="12" r="0.8" class="dm-ghost" /><circle cx="12" cy="12" r="0.8" class="dm-ghost" /><circle cx="18" cy="12" r="1.95" class="dm-ink" /><circle cx="24" cy="12" r="0.8" class="dm-ghost" /><circle cx="30" cy="12" r="0.8" class="dm-ghost" /><circle cx="36" cy="12" r="1.95" class="dm-ink" /><circle cx="42" cy="12" r="0.8" class="dm-ghost" />
+        <circle cx="6" cy="18" r="0.8" class="dm-ghost" /><circle cx="12" cy="18" r="1.95" class="dm-ink" /><circle cx="18" cy="18" r="0.8" class="dm-ghost" /><circle cx="24" cy="18" r="0.8" class="dm-ghost" /><circle cx="30" cy="18" r="0.8" class="dm-ghost" /><circle cx="36" cy="18" r="0.8" class="dm-ghost" /><circle cx="42" cy="18" r="1.95" class="dm-ink" />
+        <circle cx="6" cy="24" r="1.95" class="dm-ink" /><circle cx="12" cy="24" r="0.8" class="dm-ghost" /><circle cx="18" cy="24" r="0.8" class="dm-ghost" /><circle cx="24" cy="24" r="2.25" class="dm-accent" /><circle cx="30" cy="24" r="0.8" class="dm-ghost" /><circle cx="36" cy="24" r="0.8" class="dm-ghost" /><circle cx="42" cy="24" r="1.95" class="dm-ink" />
+        <circle cx="6" cy="30" r="0.8" class="dm-ghost" /><circle cx="12" cy="30" r="1.95" class="dm-ink" /><circle cx="18" cy="30" r="0.8" class="dm-ghost" /><circle cx="24" cy="30" r="0.8" class="dm-ghost" /><circle cx="30" cy="30" r="0.8" class="dm-ghost" /><circle cx="36" cy="30" r="0.8" class="dm-ghost" /><circle cx="42" cy="30" r="1.95" class="dm-ink" />
+        <circle cx="6" cy="36" r="0.8" class="dm-ghost" /><circle cx="12" cy="36" r="0.8" class="dm-ghost" /><circle cx="18" cy="36" r="1.95" class="dm-ink" /><circle cx="24" cy="36" r="0.8" class="dm-ghost" /><circle cx="30" cy="36" r="0.8" class="dm-ghost" /><circle cx="36" cy="36" r="1.95" class="dm-ink" /><circle cx="42" cy="36" r="0.8" class="dm-ghost" />
+        <circle cx="6" cy="42" r="0.8" class="dm-ghost" /><circle cx="12" cy="42" r="0.8" class="dm-ghost" /><circle cx="18" cy="42" r="0.8" class="dm-ghost" /><circle cx="24" cy="42" r="0.8" class="dm-ghost" /><circle cx="30" cy="42" r="0.8" class="dm-ghost" /><circle cx="36" cy="42" r="0.8" class="dm-ghost" /><circle cx="42" cy="42" r="0.8" class="dm-ghost" />
+      </symbol>
+
+      <!-- Sora: Editorial Typography Lines Matrix -->
+      <symbol id="dm-sora" viewBox="0 0 48 48">
+        <circle cx="6" cy="6" r="0.8" class="dm-ghost" /><circle cx="12" cy="6" r="0.8" class="dm-ghost" /><circle cx="18" cy="6" r="0.8" class="dm-ghost" /><circle cx="24" cy="6" r="0.8" class="dm-ghost" /><circle cx="30" cy="6" r="0.8" class="dm-ghost" /><circle cx="36" cy="6" r="0.8" class="dm-ghost" /><circle cx="42" cy="6" r="0.8" class="dm-ghost" />
+        <circle cx="6" cy="12" r="0.8" class="dm-ghost" /><circle cx="12" cy="12" r="1.95" class="dm-ink" /><circle cx="18" cy="12" r="1.95" class="dm-ink" /><circle cx="24" cy="12" r="1.95" class="dm-ink" /><circle cx="30" cy="12" r="1.95" class="dm-ink" /><circle cx="36" cy="12" r="1.95" class="dm-ink" /><circle cx="42" cy="12" r="0.8" class="dm-ghost" />
+        <circle cx="6" cy="18" r="0.8" class="dm-ghost" /><circle cx="12" cy="18" r="0.8" class="dm-ghost" /><circle cx="18" cy="18" r="0.8" class="dm-ghost" /><circle cx="24" cy="18" r="0.8" class="dm-ghost" /><circle cx="30" cy="18" r="0.8" class="dm-ghost" /><circle cx="36" cy="18" r="0.8" class="dm-ghost" /><circle cx="42" cy="18" r="0.8" class="dm-ghost" />
+        <circle cx="6" cy="24" r="0.8" class="dm-ghost" /><circle cx="12" cy="24" r="1.95" class="dm-ink" /><circle cx="18" cy="24" r="1.95" class="dm-ink" /><circle cx="24" cy="24" r="1.95" class="dm-ink" /><circle cx="30" cy="24" r="1.95" class="dm-ink" /><circle cx="36" cy="24" r="0.8" class="dm-ghost" /><circle cx="42" cy="24" r="0.8" class="dm-ghost" />
+        <circle cx="6" cy="30" r="0.8" class="dm-ghost" /><circle cx="12" cy="30" r="0.8" class="dm-ghost" /><circle cx="18" cy="30" r="0.8" class="dm-ghost" /><circle cx="24" cy="30" r="0.8" class="dm-ghost" /><circle cx="30" cy="30" r="0.8" class="dm-ghost" /><circle cx="36" cy="30" r="0.8" class="dm-ghost" /><circle cx="42" cy="30" r="0.8" class="dm-ghost" />
+        <circle cx="6" cy="36" r="0.8" class="dm-ghost" /><circle cx="12" cy="36" r="1.95" class="dm-ink" /><circle cx="18" cy="36" r="1.95" class="dm-ink" /><circle cx="24" cy="36" r="1.95" class="dm-ink" /><circle cx="30" cy="36" r="0.8" class="dm-ghost" /><circle cx="36" cy="36" r="2.25" class="dm-accent" /><circle cx="42" cy="36" r="0.8" class="dm-ghost" />
+        <circle cx="6" cy="42" r="0.8" class="dm-ghost" /><circle cx="12" cy="42" r="0.8" class="dm-ghost" /><circle cx="18" cy="42" r="0.8" class="dm-ghost" /><circle cx="24" cy="42" r="0.8" class="dm-ghost" /><circle cx="30" cy="42" r="0.8" class="dm-ghost" /><circle cx="36" cy="42" r="0.8" class="dm-ghost" /><circle cx="42" cy="42" r="0.8" class="dm-ghost" />
+      </symbol>
+
+      <!-- Vera: Optical Inspection Reticle Matrix -->
+      <symbol id="dm-vera" viewBox="0 0 48 48">
+        <circle cx="6" cy="6" r="1.95" class="dm-ink" /><circle cx="12" cy="6" r="1.95" class="dm-ink" /><circle cx="18" cy="6" r="0.8" class="dm-ghost" /><circle cx="24" cy="6" r="0.8" class="dm-ghost" /><circle cx="30" cy="6" r="0.8" class="dm-ghost" /><circle cx="36" cy="6" r="1.95" class="dm-ink" /><circle cx="42" cy="6" r="1.95" class="dm-ink" />
+        <circle cx="6" cy="12" r="1.95" class="dm-ink" /><circle cx="12" cy="12" r="0.8" class="dm-ghost" /><circle cx="18" cy="12" r="0.8" class="dm-ghost" /><circle cx="24" cy="12" r="0.8" class="dm-ghost" /><circle cx="30" cy="12" r="0.8" class="dm-ghost" /><circle cx="36" cy="12" r="0.8" class="dm-ghost" /><circle cx="42" cy="12" r="1.95" class="dm-ink" />
+        <circle cx="6" cy="18" r="0.8" class="dm-ghost" /><circle cx="12" cy="18" r="0.8" class="dm-ghost" /><circle cx="18" cy="18" r="0.8" class="dm-ghost" /><circle cx="24" cy="18" r="1.95" class="dm-ink" /><circle cx="30" cy="18" r="0.8" class="dm-ghost" /><circle cx="36" cy="18" r="0.8" class="dm-ghost" /><circle cx="42" cy="18" r="0.8" class="dm-ghost" />
+        <circle cx="6" cy="24" r="0.8" class="dm-ghost" /><circle cx="12" cy="24" r="0.8" class="dm-ghost" /><circle cx="18" cy="24" r="1.95" class="dm-ink" /><circle cx="24" cy="24" r="2.25" class="dm-accent" /><circle cx="30" cy="24" r="1.95" class="dm-ink" /><circle cx="36" cy="24" r="0.8" class="dm-ghost" /><circle cx="42" cy="24" r="0.8" class="dm-ghost" />
+        <circle cx="6" cy="30" r="0.8" class="dm-ghost" /><circle cx="12" cy="30" r="0.8" class="dm-ghost" /><circle cx="18" cy="30" r="0.8" class="dm-ghost" /><circle cx="24" cy="30" r="1.95" class="dm-ink" /><circle cx="30" cy="30" r="0.8" class="dm-ghost" /><circle cx="36" cy="30" r="0.8" class="dm-ghost" /><circle cx="42" cy="30" r="0.8" class="dm-ghost" />
+        <circle cx="6" cy="36" r="1.95" class="dm-ink" /><circle cx="12" cy="36" r="0.8" class="dm-ghost" /><circle cx="18" cy="36" r="0.8" class="dm-ghost" /><circle cx="24" cy="36" r="0.8" class="dm-ghost" /><circle cx="30" cy="36" r="0.8" class="dm-ghost" /><circle cx="36" cy="36" r="0.8" class="dm-ghost" /><circle cx="42" cy="36" r="1.95" class="dm-ink" />
+        <circle cx="6" cy="42" r="1.95" class="dm-ink" /><circle cx="12" cy="42" r="1.95" class="dm-ink" /><circle cx="18" cy="42" r="0.8" class="dm-ghost" /><circle cx="24" cy="42" r="0.8" class="dm-ghost" /><circle cx="30" cy="42" r="0.8" class="dm-ghost" /><circle cx="36" cy="42" r="1.95" class="dm-ink" /><circle cx="42" cy="42" r="1.95" class="dm-ink" />
+      </symbol>
+    </defs>
+  </svg>
+
+  <!-- Default 44px Frameless Minimal Live Bar -->
+  <div class="ait-bar">
+    <div class="ait-bar-left" aria-live="polite">
+      <span class={pinClass(view.barMode)} data-ait-bar-pin></span>
+      <span class="ait-brand">AI 团队</span>
+      <span class={statusToneClass(view.barMode)} data-ait-bar-count>
+        {view.barCountText}
+      </span>
+      <span class="ait-sep" aria-hidden="true">·</span>
+      <span class="ait-bar-sub" data-ait-bar-sub>{view.barSubText}</span>
+    </div>
+
+    <div class="ait-bar-right">
+      <div class="ait-mini-trio" aria-hidden="true" data-ait-trio>
+        {
+          view.trioAvatars.map((avatar, idx) => (
+            <span
+              class="ait-bot-slot ait-bot-mini"
+              data-ait-trio-slot={idx}
+              data-status={statusByAvatar.get(avatar) ?? "idle"}
+            >
+              <svg viewBox="0 0 48 48">
+                <use data-ait-trio-use={idx} href={`#dm-${avatar}`} />
+              </svg>
+            </span>
+          ))
+        }
+      </div>
+      <button
+        type="button"
+        class="ait-toggle"
+        id="ait-toggle-btn"
+        aria-expanded={config.defaultExpanded ? "true" : "false"}
+        aria-controls="ai-team-org"
+      >
+        <span class="ait-toggle-label" data-ait-toggle-label>
+          {config.defaultExpanded ? "收起 ↑" : "展开架构 ↓"}
+        </span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Expanded Frameless Two-Layer Dynamic Org Architecture -->
+  <div
+    class="ait-org-area"
+    id="ai-team-org"
+    hidden={!config.defaultExpanded}
+  >
+    <!-- Desktop Two-Layer Frameless Org Tree -->
+    <div class="ait-org-desktop">
+      <!-- Layer 1: Centered Hub Lead (Kino) -->
+      <div
+        class="ait-hub-row"
+        data-ait-lead
+        data-status={config.lead.status}
+      >
+        <span
+          class="ait-bot-slot ait-bot-hub"
+          data-ait-lead-bot
+          role="img"
+          aria-label={`${config.lead.nickname} 点阵标识`}
+        >
+          <svg viewBox="0 0 48 48">
+            <use href={`#dm-${config.lead.avatar}`} />
+          </svg>
+        </span>
+        <div class="ait-hub-copy">
+          <div class="ait-hub-l1">
+            <span class="ait-hub-name">{config.lead.nickname}</span>
+            <span class="ait-hub-role">{config.lead.role}</span>
+          </div>
+          <div
+            class:list={["ait-hub-l2", statusToneClass(config.lead.status)]}
+            data-ait-lead-status-wrap
+          >
+            <span class={pinClass(config.lead.status)} data-ait-lead-pin></span>
+            <span data-ait-lead-status>
+              {leadStatusText(config.lead.status, config.lead.activity)}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Continuous Architectural Hairline Org Tree (5 dynamic branches) -->
+      <svg
+        class="ait-org-svg"
+        viewBox="0 0 500 36"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        <path d="M 250,0 L 250,16" class="ait-tree-line"></path>
+        <path
+          d="M 50,31 L 50,20 Q 50,16 54,16 L 446,16 Q 450,16 450,20 L 450,31"
+          class="ait-tree-line"
+        ></path>
+        <path d="M 150,16 L 150,31" class="ait-tree-line"></path>
+        <path d="M 250,16 L 250,31" class="ait-tree-line"></path>
+        <path d="M 350,16 L 350,31" class="ait-tree-line"></path>
+        <circle cx="50" cy="31" r="1.8" class="ait-tree-dot-base"></circle>
+        <circle cx="150" cy="31" r="1.8" class="ait-tree-dot-base"></circle>
+        <circle cx="250" cy="31" r="1.8" class="ait-tree-dot-base"></circle>
+        <circle cx="350" cy="31" r="1.8" class="ait-tree-dot-base"></circle>
+        <circle cx="450" cy="31" r="1.8" class="ait-tree-dot-base"></circle>
+
+        {
+          config.members.slice(0, 5).map((member, idx) => {
+            const geom = BRANCH_GEOMETRY[idx];
+            if (!geom) return null;
+            return (
+              <g
+                class="ait-branch-fx"
+                data-branch-id={member.id}
+                data-branch-status={member.status}
+              >
+                <path d={geom.d} class="ait-tree-tint" />
+                <path
+                  d={geom.d}
+                  class="ait-tree-beam"
+                  style={`animation-delay: ${geom.delay};`}
+                />
+                <circle cx={geom.x} cy="31" r="2.1" class="ait-tree-dot" />
+              </g>
+            );
+          })
+        }
+      </svg>
+
+      <!-- Layer 2: 5 Equal Frameless Dot-Matrix Columns Directly on Paper -->
+      <div class="ait-org-row">
+        {
+          config.members.slice(0, 5).map((member) => (
+            <div
+              class="ait-org-col"
+              data-ait-col={member.id}
+              data-status={member.status}
+              title={member.activity || member.role}
+            >
+              <span
+                class="ait-bot-slot ait-bot-mem"
+                data-ait-mem-bot={member.id}
+                role="img"
+                aria-label={`${member.nickname} 点阵标识`}
+              >
+                <svg viewBox="0 0 48 48">
+                  <use href={`#dm-${member.avatar}`} />
+                </svg>
+              </span>
+              <div class="ait-mem-name">{member.nickname}</div>
+              <div class="ait-mem-role">{member.role}</div>
+              <div
+                class:list={["ait-mem-status", statusToneClass(member.status)]}
+                data-ait-mem-status-wrap={member.id}
+              >
+                <span
+                  class={pinClass(member.status)}
+                  data-ait-mem-pin={member.id}
+                  hidden={member.status === "idle"}
+                />
+                <span data-ait-mem-status={member.id}>
+                  {statusLabel(member.status)}
+                </span>
+              </div>
+              <span
+                class={dashClass(member.status)}
+                data-ait-mem-dash={member.id}
+              />
+            </div>
+          ))
+        }
+      </div>
+    </div>
+
+    <!-- Mobile Frameless Vertical Org Tree (<= 620px) -->
+    <div class="ait-org-mobile">
+      <div
+        class="ait-mob-hub"
+        data-ait-mob-lead
+        data-status={config.lead.status}
+      >
+        <div class="ait-mob-left">
+          <span
+            class="ait-bot-slot ait-bot-mob"
+            role="img"
+            aria-label={`${config.lead.nickname} 点阵标识`}
+          >
+            <svg viewBox="0 0 48 48">
+              <use href={`#dm-${config.lead.avatar}`} />
+            </svg>
+          </span>
+          <span class="ait-mob-title">
+            <strong>{config.lead.nickname}</strong>
+            <span class="ait-mob-role">{config.lead.role}</span>
+          </span>
+        </div>
+        <span
+          class:list={["ait-mob-st", statusToneClass(config.lead.status)]}
+          data-ait-mob-lead-status-wrap
+        >
+          <span
+            class={pinClass(config.lead.status)}
+            data-ait-mob-lead-pin
+          ></span>
+          <span data-ait-mob-lead-status>{statusLabel(config.lead.status)}</span>
+        </span>
+      </div>
+
+      <div class="ait-mob-trunk">
+        <span class="ait-mob-pulse" aria-hidden="true"></span>
+        {
+          config.members.slice(0, 5).map((member) => (
+            <div
+              class="ait-mob-row"
+              data-ait-mob-row={member.id}
+              data-status={member.status}
+            >
+              <div class="ait-mob-left">
+                <span
+                  class="ait-bot-slot ait-bot-mob"
+                  role="img"
+                  aria-label={`${member.nickname} 点阵标识`}
+                >
+                  <svg viewBox="0 0 48 48">
+                    <use href={`#dm-${member.avatar}`} />
+                  </svg>
+                </span>
+                <span class="ait-mob-title">
+                  <strong>{member.nickname}</strong>
+                  <span class="ait-mob-role">{member.role}</span>
+                </span>
+              </div>
+              <span
+                class:list={["ait-mob-st", statusToneClass(member.status)]}
+                data-ait-mob-status-wrap={member.id}
+              >
+                <span
+                  class={pinClass(member.status)}
+                  data-ait-mob-pin={member.id}
+                  hidden={member.status === "idle"}
+                />
+                <span data-ait-mob-status={member.id}>
+                  {statusLabel(member.status)}
+                </span>
+              </span>
+            </div>
+          ))
+        }
+      </div>
+    </div>
+
+    <!-- Bottom 1-line Editorial Footnote -->
+    <div class="ait-foot">
+      <span>
+        近期更新 · <span class="ait-foot-em" data-ait-recent>
+          {config.recentUpdate}
+        </span>
+      </span>
+      <span data-ait-sync-meta>{view.syncMetaText}</span>
+    </div>
+  </div>
+</div>
+
+<script
+  type="application/json"
+  id="studio-ai-team-data"
+  set:html={clientPayload}
+/>
+
+<script is:inline>
+  (function () {
+    var root = document.getElementById("v7-ai-team");
+    var dataEl = document.getElementById("studio-ai-team-data");
+    var toggleBtn = document.getElementById("ait-toggle-btn");
+    var panel = document.getElementById("ai-team-org");
+    if (!root || !dataEl || !toggleBtn || !panel) return;
+
+    var CONFIG = null;
+    try {
+      CONFIG = JSON.parse(dataEl.textContent || "null");
+    } catch (e) {
+      return;
+    }
+    if (!CONFIG || !CONFIG.lead || !Array.isArray(CONFIG.members)) return;
+
+    var toggleLabel = toggleBtn.querySelector("[data-ait-toggle-label]");
+    var expanded = Boolean(CONFIG.defaultExpanded);
+
+    function setExpanded(next) {
+      expanded = Boolean(next);
+      root.setAttribute("data-expanded", String(expanded));
+      toggleBtn.setAttribute("aria-expanded", String(expanded));
+      panel.hidden = !expanded;
+      if (toggleLabel) {
+        toggleLabel.textContent = expanded ? "收起 ↑" : "展开架构 ↓";
+      }
+    }
+
+    toggleBtn.addEventListener("click", function () {
+      setExpanded(!expanded);
+    });
+
+    window.addEventListener("boxi:expand-ai-team", function () {
+      setExpanded(true);
+    });
+
+    window.addEventListener("hashchange", function () {
+      if (window.location.hash === "#v7-ai-team") {
+        setExpanded(true);
+      }
+    });
+
+    if (window.location.hash === "#v7-ai-team") {
+      setExpanded(true);
+    }
+
+    var hasOwn = function (obj, key) {
+      return (
+        Boolean(obj) &&
+        typeof key === "string" &&
+        Object.prototype.hasOwnProperty.call(obj, key)
+      );
+    };
+
+    // Strict URL whitelist: same-origin path (/...) or https://gist.githubusercontent.com/...
+    function isAllowedLiveUrl(raw) {
+      if (typeof raw !== "string") return false;
+      var s = raw.trim();
+      if (!s || /[\u0000-\u001f\u007f\\]/.test(s)) return false;
+      if (s.charAt(0) === "/") {
+        return s.slice(0, 2) !== "//" && !/\s/.test(s);
+      }
+      try {
+        var u = new URL(s);
+        return (
+          u.protocol === "https:" &&
+          u.hostname === "gist.githubusercontent.com" &&
+          !u.username &&
+          !u.password
+        );
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function isAllowedResponseUrl(resUrl) {
+      if (typeof resUrl !== "string" || !resUrl.trim()) return false;
+      if (isAllowedLiveUrl(resUrl)) return true;
+      try {
+        return new URL(resUrl).origin === window.location.origin;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    var VALID_STATUS = Object.assign(Object.create(null), {
+      working: 1,
+      waiting: 1,
+      idle: 1,
+    });
+    var VALID_AVATAR = Object.assign(Object.create(null), {
+      kino: 1,
+      milo: 1,
+      vega: 1,
+      koda: 1,
+      sora: 1,
+      vera: 1,
+    });
+
+    function sanitizeText(v, maxLen) {
+      if (typeof v !== "string") return "";
+      var s = v
+        .replace(/[\u0000-\u001f\u007f]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      return s.length > maxLen ? s.slice(0, maxLen) : s;
+    }
+
+    function formatRelZh(tsMs, nowMs) {
+      if (!isFinite(tsMs)) return "";
+      var diff = Math.max(0, nowMs - tsMs);
+      var mins = Math.floor(diff / 60000);
+      if (mins < 1) return "刚刚";
+      if (mins < 60) return mins + " 分钟前";
+      var hours = Math.floor(mins / 60);
+      if (hours < 24) return hours + " 小时前";
+      return Math.floor(hours / 24) + " 天前";
+    }
+
+    function statusLabel(st) {
+      if (st === "working") return "协作中";
+      if (st === "waiting") return "待确认";
+      return "待命";
+    }
+
+    function toneClass(st) {
+      if (st === "working") return "ait-st-sage";
+      if (st === "waiting") return "ait-st-gold";
+      return "ait-st-idle";
+    }
+
+    function pinClasses(st) {
+      if (st === "working") return "ait-pin ait-pin-sage ait-pin-breathe";
+      if (st === "waiting") return "ait-pin ait-pin-gold ait-pin-breathe";
+      return "ait-pin ait-pin-idle";
+    }
+
+    function dashClasses(st) {
+      if (st === "working") return "ait-mem-dash ait-dash-sage";
+      if (st === "waiting") return "ait-mem-dash ait-dash-gold";
+      return "ait-mem-dash ait-dash-none";
+    }
+
+    function pickTrio(lead, members) {
+      var all = [lead].concat(members);
+      var ranked = all
+        .filter(function (r) {
+          return r.status === "working";
+        })
+        .concat(
+          all.filter(function (r) {
+            return r.status === "waiting";
+          }),
+        )
+        .concat(
+          all.filter(function (r) {
+            return r.status === "idle";
+          }),
+        );
+      var out = [];
+      var seen = Object.create(null);
+      for (var i = 0; i < ranked.length; i++) {
+        var av = ranked[i].avatar;
+        if (!hasOwn(VALID_AVATAR, av) || hasOwn(seen, av)) continue;
+        seen[av] = 1;
+        out.push(av);
+        if (out.length === 3) break;
+      }
+      var fallbacks = ["kino", "milo", "vega"];
+      for (var f = 0; f < fallbacks.length && out.length < 3; f++) {
+        if (!hasOwn(seen, fallbacks[f])) {
+          seen[fallbacks[f]] = 1;
+          out.push(fallbacks[f]);
+        }
+      }
+      return out;
+    }
+
+    function applyLiveData(payload) {
+      if (!payload || typeof payload !== "object" || payload.schemaVersion !== 1) {
+        return;
+      }
+      var updatedMs = Date.parse(String(payload.updatedAt || ""));
+      if (!isFinite(updatedMs)) return;
+
+      var nowMs = Date.now();
+      var staleMin = Math.max(
+        1,
+        Number(payload.staleAfterMinutes || CONFIG.staleAfterMinutes) || 30,
+      );
+      var isStale = nowMs - updatedMs > staleMin * 60000;
+      var rel = formatRelZh(updatedMs, nowMs);
+
+      var incomingMap = Object.create(null);
+      function recordIncoming(entry) {
+        if (!entry || typeof entry.id !== "string") return;
+        if (
+          entry.id === "__proto__" ||
+          entry.id === "constructor" ||
+          entry.id === "prototype"
+        ) {
+          return;
+        }
+        incomingMap[entry.id] = entry;
+      }
+      if (payload.lead) recordIncoming(payload.lead);
+      if (Array.isArray(payload.members)) {
+        for (var i = 0; i < payload.members.length; i++) {
+          recordIncoming(payload.members[i]);
+        }
+      }
+
+      function resolveRole(base) {
+        var inc = hasOwn(incomingMap, base.id) ? incomingMap[base.id] : null;
+        var rawSt =
+          inc && typeof inc.status === "string" && hasOwn(VALID_STATUS, inc.status)
+            ? inc.status
+            : "idle";
+        return {
+          id: base.id,
+          nickname: base.nickname,
+          role: base.role,
+          avatar: base.avatar,
+          status: isStale ? "idle" : rawSt,
+          activity: sanitizeText(inc && inc.activity, 28) || base.activity || "",
+        };
+      }
+
+      var lead = resolveRole(CONFIG.lead);
+      var members = CONFIG.members.map(resolveRole);
+      var all = [lead].concat(members);
+      var workingCount = all.filter(function (r) {
+        return r.status === "working";
+      }).length;
+      var waitingCount = all.filter(function (r) {
+        return r.status === "waiting";
+      }).length;
+      var isAllIdle = isStale || (workingCount === 0 && waitingCount === 0);
+      var barMode = isAllIdle
+        ? "idle"
+        : workingCount > 0
+          ? "working"
+          : "waiting";
+
+      root.setAttribute("data-team-mode", isAllIdle ? "idle" : "live");
+
+      // Update collapsed bar
+      var barPin = root.querySelector("[data-ait-bar-pin]");
+      var barCount = root.querySelector("[data-ait-bar-count]");
+      var barSub = root.querySelector("[data-ait-bar-sub]");
+      if (barPin) barPin.className = pinClasses(barMode);
+      if (barCount) {
+        barCount.className = toneClass(barMode);
+        barCount.textContent =
+          barMode === "working"
+            ? workingCount + " 位协作中"
+            : barMode === "waiting"
+              ? waitingCount + " 位待确认"
+              : "待命中";
+      }
+      if (barSub) {
+        var firstWork = members.find(function (x) {
+          return x.status === "working";
+        });
+        var firstWait = members.find(function (x) {
+          return x.status === "waiting";
+        });
+        var liveHeadline =
+          sanitizeText(payload.headline, 28) ||
+          (firstWork && firstWork.activity) ||
+          (firstWait && firstWait.activity) ||
+          lead.activity ||
+          "待机快照";
+        barSub.textContent = isAllIdle
+          ? rel
+            ? "上次同步 " + rel
+            : "待机快照"
+          : liveHeadline;
+      }
+
+      // Update mini trio dot-matrix <use> references & signal-core status (zero innerHTML)
+      var trio = pickTrio(lead, members);
+      var statusByAvatar = Object.create(null);
+      for (var a = 0; a < all.length; a++) {
+        if (all[a] && hasOwn(VALID_AVATAR, all[a].avatar)) {
+          statusByAvatar[all[a].avatar] = all[a].status;
+        }
+      }
+      for (var t = 0; t < 3; t++) {
+        var useEl = root.querySelector('[data-ait-trio-use="' + t + '"]');
+        var slotEl = root.querySelector('[data-ait-trio-slot="' + t + '"]');
+        if (useEl && trio[t]) {
+          useEl.setAttribute("href", "#dm-" + trio[t]);
+        }
+        if (slotEl && trio[t]) {
+          slotEl.setAttribute(
+            "data-status",
+            hasOwn(statusByAvatar, trio[t]) ? statusByAvatar[trio[t]] : "idle",
+          );
+        }
+      }
+
+      // Update Lead (Desktop + Mobile)
+      var leadRow = root.querySelector("[data-ait-lead]");
+      var leadWrap = root.querySelector("[data-ait-lead-status-wrap]");
+      var leadPin = root.querySelector("[data-ait-lead-pin]");
+      var leadTxt = root.querySelector("[data-ait-lead-status]");
+      if (leadRow) leadRow.setAttribute("data-status", lead.status);
+      if (leadWrap) {
+        leadWrap.className = "ait-hub-l2 " + toneClass(lead.status);
+      }
+      if (leadPin) leadPin.className = pinClasses(lead.status);
+      if (leadTxt) {
+        if (lead.status === "working") {
+          leadTxt.textContent = lead.activity
+            ? "协作中 · " + lead.activity
+            : "协作中";
+        } else if (lead.status === "waiting") {
+          leadTxt.textContent = lead.activity
+            ? "待确认 · " + lead.activity
+            : "待确认";
+        } else {
+          leadTxt.textContent = rel ? "待命中 · " + rel : "待命中";
+        }
+      }
+
+      var mobLead = root.querySelector("[data-ait-mob-lead]");
+      var mobLeadWrap = root.querySelector("[data-ait-mob-lead-status-wrap]");
+      var mobLeadPin = root.querySelector("[data-ait-mob-lead-pin]");
+      var mobLeadTxt = root.querySelector("[data-ait-mob-lead-status]");
+      if (mobLead) mobLead.setAttribute("data-status", lead.status);
+      if (mobLeadWrap) {
+        mobLeadWrap.className = "ait-mob-st " + toneClass(lead.status);
+      }
+      if (mobLeadPin) mobLeadPin.className = pinClasses(lead.status);
+      if (mobLeadTxt) mobLeadTxt.textContent = statusLabel(lead.status);
+
+      // Update Members (SVG branches + Desktop columns + Mobile rows)
+      members.forEach(function (m) {
+        var branch = root.querySelector(
+          '.ait-branch-fx[data-branch-id="' + m.id + '"]',
+        );
+        if (branch) {
+          branch.setAttribute("data-branch-status", m.status);
+        }
+
+        var col = root.querySelector('[data-ait-col="' + m.id + '"]');
+        var stWrap = root.querySelector(
+          '[data-ait-mem-status-wrap="' + m.id + '"]',
+        );
+        var pin = root.querySelector('[data-ait-mem-pin="' + m.id + '"]');
+        var stTxt = root.querySelector('[data-ait-mem-status="' + m.id + '"]');
+        var dash = root.querySelector('[data-ait-mem-dash="' + m.id + '"]');
+        if (col) {
+          col.setAttribute("data-status", m.status);
+          col.setAttribute("title", m.activity || m.role);
+        }
+        if (stWrap) {
+          stWrap.className = "ait-mem-status " + toneClass(m.status);
+        }
+        if (pin) {
+          pin.className = pinClasses(m.status);
+          pin.hidden = m.status === "idle";
+        }
+        if (stTxt) stTxt.textContent = statusLabel(m.status);
+        if (dash) dash.className = dashClasses(m.status);
+
+        var mobRow = root.querySelector('[data-ait-mob-row="' + m.id + '"]');
+        var mobWrap = root.querySelector(
+          '[data-ait-mob-status-wrap="' + m.id + '"]',
+        );
+        var mobPin = root.querySelector('[data-ait-mob-pin="' + m.id + '"]');
+        var mobTxt = root.querySelector('[data-ait-mob-status="' + m.id + '"]');
+        if (mobRow) mobRow.setAttribute("data-status", m.status);
+        if (mobWrap) {
+          mobWrap.className = "ait-mob-st " + toneClass(m.status);
+        }
+        if (mobPin) {
+          mobPin.className = pinClasses(m.status);
+          mobPin.hidden = m.status === "idle";
+        }
+        if (mobTxt) mobTxt.textContent = statusLabel(m.status);
+      });
+
+      // Update footnote
+      var recentEl = root.querySelector("[data-ait-recent]");
+      var metaEl = root.querySelector("[data-ait-sync-meta]");
+      var nextRecent =
+        sanitizeText(payload.recentUpdate, 36) || CONFIG.recentUpdate;
+      if (recentEl && nextRecent) recentEl.textContent = nextRecent;
+      if (metaEl) {
+        metaEl.textContent = isAllIdle
+          ? rel
+            ? "待机快照 · " + rel
+            : "待机快照"
+          : rel === "刚刚"
+            ? "刚刚同步"
+            : rel + "同步";
+      }
+    }
+
+    // Read-only live fetch ONLY when liveStatusUrl is explicitly configured & whitelisted
+    var liveUrl = CONFIG.liveStatusUrl || "";
+    if (!liveUrl || !isAllowedLiveUrl(liveUrl) || typeof window.fetch !== "function") {
+      return;
+    }
+
+    function fetchLiveStatus() {
+      var controller =
+        typeof AbortController !== "undefined" ? new AbortController() : null;
+      var timer = controller
+        ? setTimeout(function () {
+            controller.abort();
+          }, 4000)
+        : null;
+      var opts = { cache: "no-store", redirect: "manual" };
+      if (controller) opts.signal = controller.signal;
+
+      window
+        .fetch(liveUrl, opts)
+        .then(function (res) {
+          if (
+            !res ||
+            res.type === "opaqueredirect" ||
+            res.redirected ||
+            res.status !== 200 ||
+            !isAllowedResponseUrl(res.url || liveUrl)
+          ) {
+            return null;
+          }
+          return res.json();
+        })
+        .then(function (json) {
+          if (json) applyLiveData(json);
+        })
+        .catch(function () {
+          // Fail silently to preserve SSR snapshot with zero blank screen
+        })
+        .finally(function () {
+          if (timer) clearTimeout(timer);
+        });
+    }
+
+    if (typeof window.requestIdleCallback === "function") {
+      window.requestIdleCallback(fetchLiveStatus, { timeout: 1200 });
+    } else {
+      setTimeout(fetchLiveStatus, 120);
+    }
+  })();
+</script>

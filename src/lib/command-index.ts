@@ -48,6 +48,7 @@ function cleanMarkdown(body: string | undefined, max = 220): string {
 export async function buildCommandIndex(): Promise<CommandIndexPayload> {
   const home = await getEntry("pages", "home");
   const about = await getEntry("pages", "about");
+  const team = await getEntry("pages", "team");
   const works = await getEntry("pages", "works");
   const travel = await getEntry("pages", "travel");
   const gallery = await getEntry("pages", "gallery");
@@ -57,6 +58,19 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
   const takes = await entries("takes");
 
   const homeData = home?.data.publish && !home.data.draft ? home.data : null;
+  const teamData =
+    team?.data.publish &&
+    !team.data.draft &&
+    team.data.enabled !== false &&
+    team.data.lead
+      ? team.data
+      : null;
+  const teamAllRoles = teamData?.lead
+    ? [teamData.lead, ...(teamData.members ?? [])]
+    : [];
+  const teamKeywords = teamAllRoles
+    .map((m) => `${m.nickname} ${m.role} ${m.id} ${m.activity ?? ""}`)
+    .join(" ");
   const worksData = works?.data.publish && !works.data.draft ? works.data : null;
   const galleryData =
     gallery?.data.publish && !gallery.data.draft ? gallery.data : null;
@@ -145,6 +159,17 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
       value: "#v7-profile",
       keywords: "profile 简介 经历 职场 腾讯音乐 字节跳动 腾讯 阿里",
     },
+    ...(teamData
+      ? [
+          {
+            label: "跳转：AI 团队架构",
+            hint: "AI TEAM",
+            kind: "scroll" as const,
+            value: "#v7-ai-team:expand",
+            keywords: `ai team ai团队 团队 架构 协作 机器人 ${teamKeywords}`,
+          },
+        ]
+      : []),
     ...(hasWorks
       ? [
           {
@@ -278,6 +303,31 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
       keywords: `${label} ${q.time} 经历 时间线 成长`,
       href: "#v7-profile",
     });
+  }
+
+  // 01b / AI TEAM from pages/team.md
+  if (teamData && teamAllRoles.length > 0) {
+    const rosterText = teamAllRoles
+      .map((m) => `${m.nickname}（${m.role}）`)
+      .join("、");
+    docs.push({
+      id: "ai-team-overview",
+      section: "AI TEAM",
+      title: "AI 团队 · 协作架构",
+      excerpt: `由 ${teamAllRoles.length} 位 AI 成员组成的两层协作架构：${rosterText}。近期更新：${teamData.recentUpdate ?? "交互与视觉体验打磨"}。`,
+      keywords: `ai team 团队 架构 机器人 协作 ${teamKeywords} ${teamData.recentUpdate ?? ""}`,
+      href: "#v7-ai-team",
+    });
+    for (const member of teamAllRoles) {
+      docs.push({
+        id: `ai-team-${member.id}`,
+        section: "AI TEAM",
+        title: `AI 团队成员 · ${member.nickname}（${member.role}）`,
+        excerpt: `${member.nickname} 负责「${member.role}」${member.activity ? `，当前关注：${member.activity}` : ""}。`,
+        keywords: `ai team 团队 成员 架构 机器人 ${member.nickname} ${member.role} ${member.id} ${member.activity ?? ""}`,
+        href: "#v7-ai-team",
+      });
+    }
   }
 
   // 02 / WORKS: index real items from pages/works.md

@@ -7,3 +7,4 @@ dist/
 .env
 .env.local
 !.env.local.example
+public/data/ai-team-status.json

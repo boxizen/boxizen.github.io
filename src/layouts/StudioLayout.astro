@@ -711,10 +711,20 @@ const commandIndex = await buildCommandIndex();
           if (item.kind === "scroll") {
             var parts = String(item.value || "").split(":");
             var sel = parts[0];
-            var trackIdx = parts.length > 1 ? Number(parts[1]) : NaN;
+            var arg = parts.length > 1 ? parts[1] : "";
+            var trackIdx = arg !== "" ? Number(arg) : NaN;
             var target = document.querySelector(sel);
             if (target) {
-              if (!isNaN(trackIdx)) {
+              if (sel && sel.charAt(0) === "#") {
+                if (window.history && window.history.replaceState) {
+                  window.history.replaceState(null, "", sel);
+                } else {
+                  window.location.hash = sel;
+                }
+              }
+              if (sel === "#v7-ai-team" || arg === "expand") {
+                window.dispatchEvent(new CustomEvent("boxi:expand-ai-team"));
+              } else if (!isNaN(trackIdx)) {
                 window.dispatchEvent(
                   new CustomEvent("boxi:select-video", {
                     detail: { index: trackIdx },
@@ -772,14 +782,23 @@ const commandIndex = await buildCommandIndex();
           });
 
           if (raw) {
-            filtered = [
-              {
-                label: "直接问 Boxi AI：「" + raw + "」",
-                hint: "ENTER",
-                kind: "ask",
-                value: raw,
-              },
-            ].concat(filtered);
+            var directMatches = filtered.filter(function (c) {
+              return c.kind !== "ask";
+            });
+            var askMatches = filtered.filter(function (c) {
+              return c.kind === "ask";
+            });
+            var askFallback = {
+              label: "直接问 Boxi AI：「" + raw + "」",
+              hint: "ENTER",
+              kind: "ask",
+              value: raw,
+            };
+            if (directMatches.length > 0 && askMatches.length === 0) {
+              filtered = directMatches.concat([askFallback]);
+            } else {
+              filtered = [askFallback].concat(filtered);
+            }
           }
 
           cmdIndex = 0;

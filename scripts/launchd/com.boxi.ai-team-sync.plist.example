@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.boxi.ai-team-sync</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/path/to/node</string>
+    <string>/path/to/boxizen.github.io/scripts/sync-agent-status.mjs</string>
+  </array>
+
+  <key>WorkingDirectory</key>
+  <string>/path/to/boxizen.github.io</string>
+
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
+
+  <!-- 每 10 分钟静默采集并同步一次；Mac 休眠时自动暂停，唤醒后恢复 -->
+  <key>StartInterval</key>
+  <integer>600</integer>
+
+  <key>RunAtLoad</key>
+  <true/>
+
+  <key>StandardOutPath</key>
+  <string>/tmp/com.boxi.ai-team-sync.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>/tmp/com.boxi.ai-team-sync.err.log</string>
+</dict>
+</plist>

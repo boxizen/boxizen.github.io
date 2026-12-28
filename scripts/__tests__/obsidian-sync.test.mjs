@@ -822,3 +822,88 @@ test("pages/travel.md 同步 12 国心愿清单（含 status/region/无 year 与
   assert.deepEqual(dry.errors, []);
   assert.ok(dry.events.every((e) => e.startsWith("跳过 ")));
 });
+
+test("pages/team.md 同步 6 机器人组织架构配置并受敏感词门禁保护", (t) => {
+  const { write, run, dest } = fixture(t);
+  const terms = "MockSecretTeam";
+  const teamDoc = [
+    "---",
+    "publish: true",
+    'title: "AI 团队"',
+    "enabled: true",
+    "defaultExpanded: false",
+    "staleAfterMinutes: 30",
+    'liveStatusUrl: ""',
+    'recentUpdate: "交互与视觉体验打磨"',
+    'updatedAt: "2026-12-28T19:00:00+08:00"',
+    "lead:",
+    '  id: "cto"',
+    '  nickname: "Kino"',
+    '  role: "总控统筹"',
+    '  avatar: "kino"',
+    '  status: "working"',
+    '  activity: "节奏统筹"',
+    "members:",
+    '  - id: "ux"',
+    '    nickname: "Milo"',
+    '    role: "体验设计"',
+    '    avatar: "milo"',
+    '    status: "working"',
+    '    activity: "交互细节打磨中"',
+    '  - id: "arch"',
+    '    nickname: "Vega"',
+    '    role: "系统架构"',
+    '    avatar: "vega"',
+    '    status: "waiting"',
+    '    activity: "架构方案待确认"',
+    '  - id: "dev"',
+    '    nickname: "Koda"',
+    '    role: "工程实现"',
+    '    avatar: "koda"',
+    '    status: "idle"',
+    '    activity: "前端模块构建"',
+    '  - id: "doc"',
+    '    nickname: "Sora"',
+    '    role: "内容写作"',
+    '    avatar: "sora"',
+    '    status: "idle"',
+    '    activity: "内容编排润色"',
+    '  - id: "qa"',
+    '    nickname: "Vera"',
+    '    role: "独立验收"',
+    '    avatar: "vera"',
+    '    status: "idle"',
+    '    activity: "全站回归质检"',
+    "---",
+    "AI 团队配置快照。",
+  ].join("\n");
+
+  write("pages/team.md", teamDoc);
+  const first = run(false, { blockedTerms: terms });
+  assert.deepEqual(first.errors, []);
+
+  const synced = fs.readFileSync(dest + "/src/content/pages/team.md", "utf8");
+  for (const name of ["Kino", "Milo", "Vega", "Koda", "Sora", "Vera"]) {
+    assert.ok(synced.includes(name));
+  }
+  assert.match(synced, /defaultExpanded:\s*false/);
+  assert.match(synced, /staleAfterMinutes:\s*30/);
+
+  // Idempotent dry run
+  const dry = run(true, { blockedTerms: terms });
+  assert.deepEqual(dry.errors, []);
+  assert.ok(dry.events.every((e) => e.startsWith("跳过 ")));
+
+  // Blocked term in team.md fails closed and preserves last valid file
+  write(
+    "pages/team.md",
+    teamDoc.replace("交互与视觉体验打磨", "泄露 MockSecretTeam 词"),
+  );
+  const blocked = run(false, { blockedTerms: terms });
+  assert.equal(blocked.errors.length, 1);
+  assert.ok(blocked.errors[0].includes("命中敏感屏蔽词"));
+  assert.equal(
+    fs.readFileSync(dest + "/src/content/pages/team.md", "utf8"),
+    synced,
+  );
+});

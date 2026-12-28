@@ -10,6 +10,8 @@
     "build:full": "PUBLIC_PREVIEW_ALL=true PUBLIC_PREVIEW_SECTIONS=true astro build",
     "sync": "node scripts/sync-obsidian.mjs",
     "sync:dry": "node scripts/sync-obsidian.mjs --dry-run",
+    "status:sync": "node scripts/sync-agent-status.mjs",
+    "status:dry": "node scripts/sync-agent-status.mjs --dry-run",
     "test": "node --test"
   },
   "dependencies": {
