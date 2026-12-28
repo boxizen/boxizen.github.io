@@ -24,6 +24,21 @@ const cards = items;
 
 const defaultItem = cards.find((c) => c.current) ?? cards[0];
 
+const careerYears = cards
+  .flatMap((c) => String(c.period || "").match(/\d{4}/g) ?? [])
+  .map((y) => Number.parseInt(y, 10))
+  .filter((n) => Number.isFinite(n));
+const careerMinYear = careerYears.length ? Math.min(...careerYears) : 2015;
+const careerMaxYear = careerYears.length ? Math.max(...careerYears) : 2025;
+const hasCurrentRole = cards.some(
+  (c) => Boolean(c.current) || /NOW|至今/i.test(String(c.period || "")),
+);
+const careerSpanLabel = hasCurrentRole
+  ? `${careerMinYear} — 至今`
+  : careerMinYear === careerMaxYear
+    ? String(careerMinYear)
+    : `${careerMinYear} — ${careerMaxYear}`;
+
 const clientPayload = JSON.stringify(
   Object.fromEntries(
     cards.map((c) => [
@@ -46,7 +61,10 @@ const clientPayload = JSON.stringify(
   <!-- 1. Reverse-Chronological Dual-Logo Horizontal Timeline -->
   <div class="ct-tl-wrap" id="ct-tl-wrap">
     <div class="ct-tl-head">
-      <span class="ct-tl-kicker">TIMELINE · 2025 — 2015</span>
+      <div class="ct-tl-title-group">
+        <span class="ct-tl-heading">工作履历</span>
+        <span class="ct-tl-period-sub">{careerSpanLabel}</span>
+      </div>
       <span class="s-arrows ct-tl-arrows" id="ct-tl-arrows">
         <button
           type="button"

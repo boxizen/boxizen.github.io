@@ -742,10 +742,31 @@ const clientPayload = JSON.stringify({
       );
       container.appendChild(head);
 
-      var list = createEl("div", compact ? "fp-pop-rows" : "fp-detail-rows");
+      var isMultiYear =
+        !compact &&
+        Boolean(info.yearDetails && info.yearDetails.length >= 2);
+      var list = createEl(
+        "div",
+        compact
+          ? "fp-pop-rows"
+          : isMultiYear
+            ? "fp-detail-rows is-multi"
+            : "fp-detail-rows",
+      );
       if (info.yearDetails && info.yearDetails.length) {
         info.yearDetails.forEach(function (yd) {
-          var row = createEl("div", compact ? "fp-pop-row" : "fp-detail-row");
+          var isWideRow =
+            isMultiYear &&
+            ((yd.groups && yd.groups.length > 0) ||
+              String(yd.text || "").length > 26);
+          var row = createEl(
+            "div",
+            compact
+              ? "fp-pop-row"
+              : isWideRow
+                ? "fp-detail-row is-wide"
+                : "fp-detail-row",
+          );
           row.appendChild(
             createEl(
               "span",
@@ -814,9 +835,18 @@ const clientPayload = JSON.stringify({
       );
       container.appendChild(head);
 
-      var list = createEl("div", "fp-detail-rows");
-      (yearItem.details || []).forEach(function (d) {
-        var row = createEl("div", "fp-detail-row");
+      var detailItems = yearItem.details || [];
+      var isMultiDetail = detailItems.length >= 2;
+      var list = createEl(
+        "div",
+        isMultiDetail ? "fp-detail-rows is-multi" : "fp-detail-rows",
+      );
+      detailItems.forEach(function (d) {
+        var isWideRow = isMultiDetail && String(d.text || "").length > 26;
+        var row = createEl(
+          "div",
+          isWideRow ? "fp-detail-row is-wide" : "fp-detail-row",
+        );
         row.appendChild(createEl("span", "fp-detail-key", d.country));
         row.appendChild(createEl("span", "fp-detail-val", d.text));
         list.appendChild(row);

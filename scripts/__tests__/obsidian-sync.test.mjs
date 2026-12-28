@@ -984,3 +984,105 @@ test("pages/team.md 同步含 recentItems 的脱敏近期事项列表并受敏�
     synced,
   );
 });
+
+test("pages/works.md 同步 projects（含 logo 压缩/缓存/dry-run 与危险协议拦截）与 upcoming", (t) => {
+  const { write, source, run, dest } = fixture(t);
+  const rawLogoBytes = Buffer.from("fake-png-rgba-646x664-logo-bytes");
+  write("assets/works/onepoint-icon.png", rawLogoBytes);
+  write("assets/works/poster.webp", "clean-poster-webp");
+  write("assets/works/clip.mp4", "clean-mp4");
+
+  const validWorks = [
+    "---",
+    "publish: true",
+    'title: "一些小作品"',
+    "projects:",
+    '  - id: "onepoint"',
+    '    title: "OnePoint"',
+    '    year: "2023"',
+    '    meta: "MIT 开源"',
+    '    summary: "基于 Electron 的跨平台桌面 AI 助手。"',
+    '    logo: "../assets/works/onepoint-icon.png"',
+    '    url: "https://github.com/onepointAI/onepoint"',
+    '    linkLabel: "GitHub"',
+    "upcoming:",
+    '  - title: "独立小游戏"',
+    '    summary: "轻量交互与玩法实验"',
+    '    status: "筹备中"',
+    '  - title: "AI 视频"',
+    '    summary: "生成式影像与短片创作"',
+    '    status: "筹备中"',
+    "items:",
+    '  - title: "Ebon Coast"',
+    '    category: "video"',
+    '    year: "2022"',
+    '    poster: "../assets/works/poster.webp"',
+    '    video: "../assets/works/clip.mp4"',
+    "---",
+    "作品页说明。",
+  ].join("\n");
+
+  write("pages/works.md", validWorks);
+
+  let logoCalls = 0;
+  const mockConvertLogo = (_src, dst) => {
+    logoCalls += 1;
+    fs.writeFileSync(dst, Buffer.from("RIFF-128x128-webp-no-exif"));
+  };
+
+  // 1. Dry-run never invokes logo converter or writes anything to disk
+  const dryRes = run(true, { convertLogo: mockConvertLogo });
+  assert.deepEqual(dryRes.errors, []);
+  assert.equal(logoCalls, 0);
+  assert.ok(dryRes.events.some((e) => e.includes("需自动 Logo→128×128 WebP 压缩")));
+  assert.deepEqual(fs.readdirSync(dest), []);
+
+  // 2. Real sync compresses logo to .webp, rewrites projects[].logo, preserves upcoming & original source
+  const first = run(false, { convertLogo: mockConvertLogo });
+  assert.deepEqual(first.errors, []);
+  assert.equal(logoCalls, 1);
+
+  const syncedWorks = fs.readFileSync(
+    dest + "/src/content/pages/works.md",
+    "utf8",
+  );
+  assert.match(syncedWorks, /logo:\s*\/blog-assets\/[a-f0-9]{20}\.webp/);
+  assert.ok(!syncedWorks.includes("onepoint-icon.png"));
+  assert.match(syncedWorks, /url:\s*https:\/\/github\.com\/onepointAI\/onepoint/);
+  assert.match(syncedWorks, /独立小游戏/);
+  assert.match(syncedWorks, /AI 视频/);
+  assert.match(syncedWorks, /筹备中/);
+
+  // Original Obsidian PNG remains untouched
+  assert.ok(
+    fs
+      .readFileSync(source + "/assets/works/onepoint-icon.png")
+      .equals(rawLogoBytes),
+  );
+
+  // 3. Second run hits Logo WebP cache with 0 extra conversions
+  const second = run(false, { convertLogo: mockConvertLogo });
+  assert.deepEqual(second.errors, []);
+  assert.equal(logoCalls, 1);
+  assert.ok(second.events.some((e) => e.includes("已命中 Logo WebP 缓存")));
+
+  // 4. Dangerous URL protocols (javascript:, data:, file:) are rejected fail-closed
+  for (const badUrl of [
+    "javascript:alert(1)",
+    "  JAVASCRIPT:void(0)",
+    "data:text/html,<script>alert(1)</script>",
+    "vbscript:msgbox(1)",
+  ]) {
+    write(
+      "pages/works.md",
+      validWorks.replace("https://github.com/onepointAI/onepoint", badUrl),
+    );
+    const blocked = run(false, { convertLogo: mockConvertLogo });
+    assert.equal(blocked.errors.length, 1);
+    assert.match(blocked.errors[0], /项目链接协议不安全/);
+    assert.equal(
+      fs.readFileSync(dest + "/src/content/pages/works.md", "utf8"),
+      syncedWorks,
+    );
+  }
+});

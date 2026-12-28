@@ -11,6 +11,20 @@ const s = z.string(),
   featured = b.optional(),
   period = z.union([s, z.number()]).transform(String).optional();
 const url = s.regex(/^(?:$|https?:\/\/|mailto:)/);
+const httpUrl = s
+  .trim()
+  .refine((v) => {
+    try {
+      const parsed = new URL(v);
+      return (
+        (parsed.protocol === "https:" || parsed.protocol === "http:") &&
+        !parsed.username &&
+        !parsed.password
+      );
+    } catch {
+      return false;
+    }
+  }, "仅允许 https:// 或 http:// 协议链接");
 const objectPosition = s
   .trim()
   .refine(
@@ -117,6 +131,23 @@ const aiTeamRecentItem = z.object({
   roles: z.array(z.enum(["cto", "ux", "arch", "dev", "doc", "qa"])).optional(),
 });
 
+const workProjectItem = z.object({
+  id: s.min(1),
+  title: s.min(1),
+  year: z.union([s, z.number()]).transform(String).optional(),
+  meta: s.optional(),
+  summary: s.optional(),
+  logo: s.optional(),
+  url: httpUrl.optional(),
+  linkLabel: s.optional(),
+});
+
+const workUpcomingItem = z.object({
+  title: s.min(1),
+  summary: s.optional(),
+  status: s.optional(),
+});
+
 const workEntryItem = z.object({
   title: s.min(1),
   displayLines: z.array(s).optional(),
@@ -162,6 +193,8 @@ export const collections = {
     writingEmptyNote: s.optional(),
     heroSlides: z.array(heroSlideItem).optional(),
     categories: z.array(workCategoryItem).optional(),
+    projects: z.array(workProjectItem).optional(),
+    upcoming: z.array(workUpcomingItem).optional(),
     items: z.array(workEntryItem).optional(),
     photos: z.array(galleryPhotoItem).optional(),
     quests: z

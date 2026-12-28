@@ -21,12 +21,61 @@ export interface WorkItem {
   summary?: string;
 }
 
-export interface Props {
-  categories: WorkCategory[];
-  items: WorkItem[];
+export interface WorkProject {
+  id: string;
+  title: string;
+  year?: string;
+  meta?: string;
+  summary?: string;
+  logo?: string;
+  url?: string;
+  linkLabel?: string;
 }
 
-const { categories = [], items = [] } = Astro.props;
+export interface WorkUpcoming {
+  title: string;
+  summary?: string;
+  status?: string;
+}
+
+export interface Props {
+  categories: WorkCategory[];
+  projects?: WorkProject[];
+  items: WorkItem[];
+  upcoming?: WorkUpcoming[];
+}
+
+const {
+  categories = [],
+  projects = [],
+  items = [],
+  upcoming = [],
+} = Astro.props;
+
+function isSafeHttpHref(raw: string | undefined): boolean {
+  if (!raw) return false;
+  try {
+    const u = new URL(raw.trim());
+    return (
+      (u.protocol === "https:" || u.protocol === "http:") &&
+      !u.username &&
+      !u.password
+    );
+  } catch {
+    return false;
+  }
+}
+
+const safeProjects = projects.map((p) => ({
+  ...p,
+  safeUrl: isSafeHttpHref(p.url) ? p.url!.trim() : undefined,
+  metaLine: [p.year, p.meta].filter(Boolean).join(" · "),
+  resolvedLinkLabel: p.linkLabel || "GitHub",
+  monogram: p.title.trim().slice(0, 1).toUpperCase(),
+}));
+
+const hasProjects = safeProjects.length > 0;
+const hasUpcoming = upcoming.length > 0;
 
 const countByKey = new Map<string, number>();
 for (const item of items) {
@@ -128,6 +177,91 @@ const isGameSingle = gameItems.length === 1;
 ---
 
 <div class="wg-wrap" id="wg-root">
+  <!-- Section 1: Open-Source Projects (Top-First, Zero Hidden Tabs, Frameless Swiss Index Rows) -->
+  {
+    hasProjects && (
+      <div class="wg-section wg-section-projects" data-wg-section="projects">
+        <div class="wg-group-eyebrow">开源项目</div>
+        <div class="wg-proj-list">
+          {safeProjects.map((project) => {
+            const Tag = project.safeUrl ? "a" : "div";
+            return (
+              <Tag
+                class:list={["wg-proj-row", { "is-static": !project.safeUrl }]}
+                data-project-id={project.id}
+                href={project.safeUrl}
+                target={project.safeUrl ? "_blank" : undefined}
+                rel={project.safeUrl ? "noopener noreferrer" : undefined}
+              >
+                <span class="wg-proj-logo" aria-hidden="true">
+                  {project.logo ? (
+                    <img
+                      class="wg-proj-logo-img"
+                      src={project.logo}
+                      alt=""
+                      width="40"
+                      height="40"
+                      loading="eager"
+                      decoding="sync"
+                    />
+                  ) : (
+                    <span class="wg-proj-monogram">{project.monogram}</span>
+                  )}
+                </span>
+                <span class="wg-proj-head">
+                  <span class="wg-proj-title">{project.title}</span>
+                  {project.metaLine && (
+                    <span class="wg-proj-meta">{project.metaLine}</span>
+                  )}
+                </span>
+                {project.summary && (
+                  <span class="wg-proj-desc">{project.summary}</span>
+                )}
+                {project.safeUrl && (
+                  <span class="wg-proj-link">
+                    <span>{project.resolvedLinkLabel}</span>
+                    <span class="wg-proj-arrow" aria-hidden="true">
+                      ↗
+                    </span>
+                  </span>
+                )}
+              </Tag>
+            );
+          })}
+        </div>
+      </div>
+    )
+  }
+
+  <!-- Section 2: Upcoming Directions (Frameless Minimalist Catalog Rows, Zero Dead Links) -->
+  {
+    hasUpcoming && (
+      <div
+        class:list={[
+          "wg-upcoming",
+          { "is-after-projects": hasProjects },
+        ]}
+        data-wg-section="upcoming"
+      >
+        <div class="wg-upcoming-eyebrow">近期构思</div>
+        <ul class="wg-up-list">
+          {upcoming.map((item) => (
+            <li class="wg-up-row">
+              <span class="wg-up-name-wrap">
+                <span class="wg-up-dot" aria-hidden="true" />
+                <span class="wg-up-title">{item.title}</span>
+              </span>
+              {item.summary && (
+                <span class="wg-up-summary">{item.summary}</span>
+              )}
+              {item.status && <span class="wg-up-status">{item.status}</span>}
+            </li>
+          ))}
+        </ul>
+      </div>
+    )
+  }
+
   {
     showTabs && (
       <div class="wg-tabs" role="tablist" aria-label="作品分类筛选">
@@ -161,9 +295,22 @@ const isGameSingle = gameItems.length === 1;
     )
   }
 
+  <!-- Section 3: Guitar Performance Editorial Stage -->
   {
     defaultVideo && (
-      <div class="wg-editorial" data-wg-group="video" data-wg-cat="video">
+      <div
+        class:list={[
+          "wg-editorial",
+          "wg-section-video",
+          {
+            "has-top-divider": hasUpcoming,
+            "is-after-projects-only": hasProjects && !hasUpcoming,
+          },
+        ]}
+        data-wg-group="video"
+        data-wg-cat="video"
+      >
+        <div class="wg-group-eyebrow wg-group-eyebrow-video">吉他演奏</div>
         <!-- Upper 2-Column Editorial Stage (Reference Print Composition) -->
         <div class="wg-ed-stage">
           <div class="wg-ed-copy">

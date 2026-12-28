@@ -15,6 +15,22 @@ categories:
   - key: game
     label: 游戏
     code: GAME
+projects:
+  - id: onepoint
+    title: OnePoint
+    year: "2023"
+    meta: MIT 开源
+    summary: 2023 年的早期 AI 应用实践，探索桌面个人助手与 Computer Use 的雏形
+    logo: /blog-assets/2fa7cf575ca5bf263ecc.webp
+    url: https://github.com/onepointAI/onepoint
+    linkLabel: GitHub
+upcoming:
+  - title: 独立小游戏
+    summary: 轻量交互与玩法实验
+    status: 筹备中
+  - title: AI 视频
+    summary: 生成式影像与短片创作
+    status: 筹备中
 items:
   - title: Ebon Coast
     displayLines:

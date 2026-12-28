@@ -13,13 +13,16 @@ const ALLOWED_MEDIA_EXT =
   /^\.(webp|png|jpe?g|gif|avif|svg|heic|heif|mp4|webm|mp3|m4a)$/i;
 const HEIC_IMAGE_EXT = /^\.(heic|heif)$/i;
 const SANITIZABLE_IMAGE_EXT = /^\.(webp|jpe?g)$/i;
+const LOGO_IMAGE_EXT = /^\.(png|jpe?g|webp|heic|heif)$/i;
 const AUTO_OPTIMIZE_VIDEO_EXT = /^\.mp4$/i;
 const LARGE_MEDIA_BYTES = 1024 * 1024; // 1 MB threshold for streaming hash + size/mtime fast skip
 const VIDEO_OPTIMIZE_PRESET_VERSION = "web-opt-v1";
 const HEIC_OPTIMIZE_PRESET_VERSION = "heic-webp-1600-q84-v2";
 const IMAGE_SANITIZE_PRESET_VERSION = "img-webp-1600-q84-v2";
+const LOGO_OPTIMIZE_PRESET_VERSION = "logo-webp-128-q90-v1";
 export const DEFAULT_AUTO_OPTIMIZE_IMAGE_THRESHOLD_BYTES = 500 * 1024;
 const IMAGE_OUTPUT_SOFT_CAP_BYTES = 460 * 1024;
+const LOGO_OUTPUT_SOFT_CAP_BYTES = 10 * 1024;
 export const DEFAULT_AUTO_OPTIMIZE_VIDEO_THRESHOLD_BYTES = 38 * 1024 * 1024;
 export const DEFAULT_MAX_SYNCED_ASSET_BYTES = 48 * 1024 * 1024;
 const DEFAULT_VIDEO_OPTIMIZE_TARGET_CAP_BYTES = 45 * 1024 * 1024;
@@ -167,6 +170,22 @@ export function assetPath(ref, note) {
   return rel;
 }
 
+export function isSafeHttpUrl(raw) {
+  if (typeof raw !== "string") return false;
+  const s = raw.trim();
+  if (!s || /[\u0000-\u001f\u007f\\]/.test(s)) return false;
+  try {
+    const u = new URL(s);
+    return (
+      (u.protocol === "https:" || u.protocol === "http:") &&
+      !u.username &&
+      !u.password
+    );
+  } catch {
+    return false;
+  }
+}
+
 function rewriteFrontmatterMedia(data, resolveMedia) {
   if (typeof data.cover === "string" && data.cover.trim()) {
     data.cover = resolveMedia(data.cover);
@@ -182,6 +201,22 @@ function rewriteFrontmatterMedia(data, resolveMedia) {
     for (const photo of data.photos) {
       if (photo && typeof photo.image === "string" && photo.image.trim()) {
         photo.image = resolveMedia(photo.image);
+      }
+    }
+  }
+  if (Array.isArray(data.projects)) {
+    for (const project of data.projects) {
+      if (!project || typeof project !== "object") continue;
+      if (project.url !== undefined && project.url !== null) {
+        if (!isSafeHttpUrl(project.url)) {
+          throw Error(
+            "项目链接协议不安全（仅允许 http/https）：" + String(project.url),
+          );
+        }
+        project.url = project.url.trim();
+      }
+      if (typeof project.logo === "string" && project.logo.trim()) {
+        project.logo = resolveMedia(project.logo, { kind: "logo" });
       }
     }
   }
@@ -305,6 +340,85 @@ function runHeicToWebpConverter(srcPath, dstPath) {
   }
 }
 
+function runLogoToWebpConverter(srcPath, dstPath) {
+  const ext = path.extname(srcPath).toLowerCase();
+  if (HEIC_IMAGE_EXT.test(ext)) {
+    if (process.platform !== "darwin") {
+      throw Error("非 macOS 环境无法自动转换 HEIC Logo");
+    }
+    const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "boxi-logo-"));
+    const tmpJpg = path.join(workDir, "logo.jpg");
+    try {
+      execFileSync("swift", [HEIC_TO_JPEG_SWIFT, srcPath, tmpJpg, "256"], {
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      execFileSync(
+        "cwebp",
+        [
+          "-q",
+          "90",
+          "-m",
+          "6",
+          "-resize",
+          "128",
+          "128",
+          "-metadata",
+          "none",
+          tmpJpg,
+          "-o",
+          dstPath,
+        ],
+        { stdio: ["ignore", "pipe", "pipe"] },
+      );
+    } finally {
+      fs.rmSync(workDir, { recursive: true, force: true });
+    }
+    return;
+  }
+  execFileSync(
+    "cwebp",
+    [
+      "-q",
+      "90",
+      "-alpha_q",
+      "100",
+      "-m",
+      "6",
+      "-resize",
+      "128",
+      "128",
+      "-metadata",
+      "none",
+      srcPath,
+      "-o",
+      dstPath,
+    ],
+    { stdio: ["ignore", "pipe", "pipe"] },
+  );
+  if (fs.statSync(dstPath).size > LOGO_OUTPUT_SOFT_CAP_BYTES) {
+    execFileSync(
+      "cwebp",
+      [
+        "-q",
+        "78",
+        "-alpha_q",
+        "90",
+        "-m",
+        "6",
+        "-resize",
+        "128",
+        "128",
+        "-metadata",
+        "none",
+        srcPath,
+        "-o",
+        dstPath,
+      ],
+      { stdio: ["ignore", "pipe", "pipe"] },
+    );
+  }
+}
+
 export function sync({
   source,
   dest,
@@ -316,8 +430,10 @@ export function sync({
   optimizeVideo = runVideoOptimizer,
   convertHeic = runHeicToWebpConverter,
   convertImage,
+  convertLogo = runLogoToWebpConverter,
 }) {
   const imageConverter = convertImage ?? convertHeic;
+  const logoConverter = convertLogo ?? runLogoToWebpConverter;
   if (fs.lstatSync(source).isSymbolicLink()) throw Error("源根不能是符号链接");
   const root = fs.realpathSync(source),
     out = fs.realpathSync(dest);
@@ -351,7 +467,7 @@ export function sync({
           check(JSON.stringify(data) + "\n" + note.body, terms);
           const assets = new Map();
 
-          function resolveMedia(ref) {
+          function resolveMedia(ref, opts = {}) {
             const rel = assetPath(ref, key),
               file = inside(root, rel);
             const realFile = fs.realpathSync(file);
@@ -362,12 +478,16 @@ export function sync({
               throw Error("非法附件");
             const stat = fs.statSync(file);
             const ext = path.extname(file).toLowerCase();
-            const isHeic = HEIC_IMAGE_EXT.test(ext);
+            const isLogo = opts.kind === "logo";
+            const needsLogoConvert = isLogo && LOGO_IMAGE_EXT.test(ext);
+            const isHeic = !needsLogoConvert && HEIC_IMAGE_EXT.test(ext);
             const needsRasterSanitize =
+              !needsLogoConvert &&
               SANITIZABLE_IMAGE_EXT.test(ext) &&
               (stat.size > autoOptimizeImageThresholdBytes ||
                 hasExifOrXmpMetadata(realFile, ext));
-            const needsImageConvert = isHeic || needsRasterSanitize;
+            const needsImageConvert =
+              needsLogoConvert || isHeic || needsRasterSanitize;
             const needsVideoOptimize =
               AUTO_OPTIMIZE_VIDEO_EXT.test(ext) &&
               stat.size > autoOptimizeVideoThresholdBytes;
@@ -380,13 +500,15 @@ export function sync({
                 `附件超过体积上限（${formatMiB(stat.size)} > ${formatMiB(maxSyncedAssetBytes)}）：${rel}`,
               );
             }
-            const presetSalt = isHeic
-              ? HEIC_OPTIMIZE_PRESET_VERSION
-              : needsRasterSanitize
-                ? IMAGE_SANITIZE_PRESET_VERSION
-                : needsVideoOptimize
-                  ? VIDEO_OPTIMIZE_PRESET_VERSION
-                  : "";
+            const presetSalt = needsLogoConvert
+              ? LOGO_OPTIMIZE_PRESET_VERSION
+              : isHeic
+                ? HEIC_OPTIMIZE_PRESET_VERSION
+                : needsRasterSanitize
+                  ? IMAGE_SANITIZE_PRESET_VERSION
+                  : needsVideoOptimize
+                    ? VIDEO_OPTIMIZE_PRESET_VERSION
+                    : "";
             const cacheKey = realFile + (presetSalt ? "::" + presetSalt : "");
             let digest = mediaHashCache.get(cacheKey);
             if (!digest) {
@@ -408,6 +530,7 @@ export function sync({
               mtime: stat.mtime,
               mtimeMs: stat.mtimeMs,
               isHeic,
+              needsLogoConvert,
               needsImageConvert,
               needsVideoOptimize,
             });
@@ -494,13 +617,21 @@ export function sync({
         if (exists) {
           const dstStat = fs.statSync(file);
           if (dstStat.size > 0 && dstStat.size <= maxSyncedAssetBytes) {
-            events.push("跳过 " + key + "（已命中 WebP 转换缓存）");
+            events.push(
+              "跳过 " +
+                key +
+                (value.needsLogoConvert
+                  ? "（已命中 Logo WebP 缓存）"
+                  : "（已命中 WebP 转换缓存）"),
+            );
             continue;
           }
         }
-        const actionLabel = value.isHeic
-          ? "HEIC→WebP 脱敏转换"
-          : "图片→WebP 脱敏轻量化";
+        const actionLabel = value.needsLogoConvert
+          ? "Logo→128×128 WebP 压缩"
+          : value.isHeic
+            ? "HEIC→WebP 脱敏转换"
+            : "图片→WebP 脱敏轻量化";
         if (dry) {
           events.push(
             (exists ? "更新 " : "新增 ") +
@@ -514,7 +645,13 @@ export function sync({
             key +
             `（自动 ${actionLabel}，源 ${formatMiB(value.size)}）`,
         );
-        changes.push({ key, file, value, imageConvert: true });
+        changes.push({
+          key,
+          file,
+          value,
+          imageConvert: true,
+          logoConvert: Boolean(value.needsLogoConvert),
+        });
       } else if (value.needsVideoOptimize) {
         if (exists) {
           const dstStat = fs.statSync(file);
@@ -568,7 +705,11 @@ export function sync({
         const tmp = change.file + ".tmp.webp";
         try {
           if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
-          imageConverter(change.value.srcPath, tmp);
+          if (change.logoConvert) {
+            logoConverter(change.value.srcPath, tmp);
+          } else {
+            imageConverter(change.value.srcPath, tmp);
+          }
           const outStat = fs.statSync(tmp);
           if (outStat.size <= 0 || outStat.size > maxSyncedAssetBytes) {
             throw Error(
@@ -586,7 +727,11 @@ export function sync({
           fail(
             change.key,
             Error(
-              (change.value.isHeic ? "HEIC" : "图片") +
+              (change.logoConvert
+                ? "Logo"
+                : change.value.isHeic
+                  ? "HEIC"
+                  : "图片") +
                 " 转 WebP 失败：" +
                 e.message,
             ),

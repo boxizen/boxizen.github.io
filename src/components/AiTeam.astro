@@ -182,13 +182,15 @@ const clientPayload = JSON.stringify({
     </defs>
   </svg>
 
-  <!-- Default 44px Frameless Minimal Live Bar -->
+  <!-- Parallel Submodule Header Bar (Frameless, No Bottom Rule) -->
   <div class="ait-bar">
     <div class="ait-bar-left" aria-live="polite">
-      <span class={pinClass(view.barMode)} data-ait-bar-pin></span>
       <span class="ait-brand">AI 团队</span>
-      <span class={statusToneClass(view.barMode)} data-ait-bar-count>
-        {view.barCountText}
+      <span class="ait-bar-status-group">
+        <span class={pinClass(view.barMode)} data-ait-bar-pin></span>
+        <span class={statusToneClass(view.barMode)} data-ait-bar-count>
+          {view.barCountText}
+        </span>
       </span>
       <span class="ait-sep" aria-hidden="true">·</span>
       <span class="ait-bar-sub" data-ait-bar-sub>{view.barSubText}</span>

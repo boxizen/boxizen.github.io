@@ -55,8 +55,11 @@ const worksPage = await getEntry("pages", "works");
 const works =
   worksPage?.data.publish && !worksPage.data.draft ? worksPage.data : null;
 const worksCategories = works?.categories ?? [];
+const worksProjects = works?.projects ?? [];
 const worksItems = works?.items ?? [];
-const hasWorks = worksItems.length > 0;
+const worksUpcoming = works?.upcoming ?? [];
+const hasWorks =
+  worksProjects.length > 0 || worksItems.length > 0 || worksUpcoming.length > 0;
 const videoLightboxItems = worksItems
   .filter((i) => i.category === "video" && Boolean(i.video))
   .map((i) => ({
@@ -173,7 +176,12 @@ const archivePhotos: ArchivePhoto[] =
             </a>
           )}
         </div>
-        <WorksGallery categories={worksCategories} items={worksItems} />
+        <WorksGallery
+          categories={worksCategories}
+          projects={worksProjects}
+          items={worksItems}
+          upcoming={worksUpcoming}
+        />
       </section>
     )
   }

@@ -74,8 +74,13 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
   const worksData = works?.data.publish && !works.data.draft ? works.data : null;
   const galleryData =
     gallery?.data.publish && !gallery.data.draft ? gallery.data : null;
+  const worksProjects = worksData?.projects ?? [];
   const worksItems = worksData?.items ?? [];
-  const hasWorks = worksItems.length > 0;
+  const worksUpcoming = worksData?.upcoming ?? [];
+  const hasWorks =
+    worksProjects.length > 0 ||
+    worksItems.length > 0 ||
+    worksUpcoming.length > 0;
 
   const socials = about?.data.socials ?? [];
   const email = socials.find((s) => s.url.startsWith("mailto:"))?.handle;
@@ -83,6 +88,12 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
 
   const workKeywords = worksItems
     .map((w) => `${w.title} ${w.category} ${w.year ?? ""}`)
+    .join(" ");
+  const projectKeywords = worksProjects
+    .map(
+      (p) =>
+        `${p.id} ${p.title} ${p.year ?? ""} ${p.meta ?? ""} ${p.summary ?? ""} ${p.linkLabel ?? ""}`,
+    )
     .join(" ");
 
   const allTravelPlaces =
@@ -172,12 +183,19 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
       : []),
     ...(hasWorks
       ? [
+          ...worksProjects.map((proj) => ({
+            label: `查看开源项目：${proj.title}${proj.year ? `（${proj.year}）` : ""}`,
+            hint: "PROJECT",
+            kind: "scroll" as const,
+            value: "#v7-works",
+            keywords: `${proj.id} ${proj.title} ${proj.year ?? ""} ${proj.meta ?? ""} ${proj.summary ?? ""} ${proj.linkLabel ?? ""} 开源 开源项目 项目 作品 github works project`,
+          })),
           {
             label: "跳转：02 一些小作品",
             hint: "SECTION",
             kind: "scroll" as const,
             value: "#v7-works",
-            keywords: `works 作品 视频 音乐 项目 游戏 ${workKeywords}`,
+            keywords: `works 作品 开源 视频 音乐 项目 游戏 吉他 ${projectKeywords} ${workKeywords}`,
           },
         ]
       : []),
@@ -330,7 +348,21 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
     }
   }
 
-  // 02 / WORKS: index real items from pages/works.md
+  // 02 / WORKS: index open-source projects, real items & upcoming directions from pages/works.md
+  for (const [idx, proj] of worksProjects.entries()) {
+    const metaParts = [proj.year, proj.meta].filter(Boolean).join(" · ");
+    docs.push({
+      id: `work-project-${proj.id || idx}`,
+      section: "WORKS",
+      title: `${proj.title}${metaParts ? `（${metaParts}）` : ""}`,
+      excerpt:
+        proj.summary ||
+        `${proj.title}${metaParts ? `（${metaParts}）` : ""}，收录于「一些小作品 · 开源项目」。`,
+      keywords: `${proj.id} ${proj.title} ${proj.year ?? ""} ${proj.meta ?? ""} ${proj.summary ?? ""} ${proj.linkLabel ?? ""} 开源 开源项目 项目 作品 github works project`,
+      href: "#v7-works",
+    });
+  }
+
   const catLabelMap = new Map(
     (worksData?.categories ?? []).map((c) => [c.key, `${c.label} ${c.code}`]),
   );
@@ -347,6 +379,17 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
         `${item.title}${item.subtitle ? `（${item.subtitle}）` : ""}，收录于「一些小作品」（${catInfo}${metaParts ? ` · ${metaParts}` : ""}）。`,
       keywords: `${item.title} ${displayStr} ${item.subtitle ?? ""} ${item.sessionLabel ?? ""} ${item.tag ?? ""} ${item.category} ${catInfo} ${item.year ?? ""} ${item.duration ?? ""} 作品 视频 吉他 演奏 works`,
       href: item.url || "#v7-works",
+    });
+  }
+
+  for (const [idx, up] of worksUpcoming.entries()) {
+    docs.push({
+      id: `work-upcoming-${idx}`,
+      section: "WORKS",
+      title: `近期构思 · ${up.title}${up.status ? `（${up.status}）` : ""}`,
+      excerpt: up.summary || `${up.title}（${up.status || "筹备中"}）`,
+      keywords: `${up.title} ${up.summary ?? ""} ${up.status ?? ""} 近期构思 筹备中 作品 works`,
+      href: "#v7-works",
     });
   }
 
