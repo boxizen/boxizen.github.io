@@ -6,9 +6,12 @@ import path from "node:path";
 import {
   assertSanitizedJson,
   buildSanitizedSnapshot,
+  collectRawFromOrca,
   computeSnapshotFingerprint,
+  detectRoleId,
   extractRecentItems,
   pushSnapshotToGist,
+  resolveBlockedTermsFromEnv,
   runStatusSync,
   sanitizePublicItemTitle,
   shouldPushGist,
@@ -978,12 +981,12 @@ test("v2.9.1 P0 双层 Fail-Closed：未配置阻断词严格禁止动态事项�
     );
   }
 
-  // 3. Overlong safe title truncated to <= 24 chars when blocklist is configured
+  // 3. Overlong safe title truncated to <= 28 chars when blocklist is configured
   const longClean = sanitizePublicItemTitle(
-    "个人主页 v2.9.1：这是一段非常长的公开功能标题用于验证超过二十四字安全截断逻辑",
+    "个人主页 v2.9.1：这是一段非常长的公开功能标题用于验证超过二十八字安全截断逻辑",
     blocked,
   );
-  assert.ok(longClean && Array.from(longClean).length <= 24);
+  assert.ok(longClean && Array.from(longClean).length <= 28);
 
   const items = [
     {
@@ -1149,7 +1152,7 @@ test("v2.9.1 前端 recentItems 解析：拦截非法 status、超长截断、�
 
   const sanitized = sanitizeRecentItems(polluted, 3);
   assert.equal(sanitized.length, 3);
-  assert.equal(Array.from(sanitized[0].title).length, 32);
+  assert.equal(Array.from(sanitized[0].title).length, 36);
   assert.equal(Array.from(sanitized[0].statusLabel).length, 8);
   assert.deepEqual(sanitized[0].roles, ["cto", "ux"]);
   assert.deepEqual(sanitized[1], {
@@ -1222,4 +1225,417 @@ test("v2.9.1 前端 recentItems 解析：拦截非法 status、超长截断、�
   );
   assert.equal(mergedFallback.recentItems.length, 1);
   assert.equal(mergedFallback.recentItems[0].title, "配置快照兜底事项");
+});
+
+test("v2.9.3 PMO · 工作统筹精确映射为 cto（Kino）且严格拒绝 Byte-PMO / B-PMO / CFO / COO / External-PMO / 原型链键", () => {
+  const allowedChat = "MockSpace | Alpha";
+
+  // 1. Direct identity mapping for single/double-space PMO & legacy CTO
+  for (const validLead of [
+    "PMO  · 工作统筹",
+    "PMO · 工作统筹",
+    "bot:PMO · 工作统筹",
+    "bot:PMO  · 工作统筹",
+    "PMO",
+    "bot:PMO",
+    "CTO · 工作总控",
+    "CTO  · 工作总控",
+    "bot:CTO · 工作总控",
+  ]) {
+    assert.equal(
+      detectRoleId(validLead),
+      "cto",
+      `Expected ${validLead} to map to cto`,
+    );
+  }
+
+  // 2. Excluded / non-whitelist PMO-like and prototype-chain identities 100% rejected
+  for (const rejected of [
+    "Byte-PMO",
+    "Byte-PMO · 工作统筹",
+    "B-PMO",
+    "B-PMO · 镜像",
+    "CFO",
+    "CFO · 财务管家",
+    "COO",
+    "COO · 生活总管",
+    "External-PMO",
+    "UnknownRole-UX",
+    "constructor",
+    "__proto__",
+    "toString",
+  ]) {
+    assert.equal(
+      detectRoleId(rejected),
+      null,
+      `Expected ${rejected} to be rejected`,
+    );
+  }
+
+  // 3. Snapshot extraction with PMO double-space owner/assignee works and rejected roles with _queriedRole are dropped
+  const { snapshot } = buildSanitizedSnapshot({
+    items: [
+      {
+        uid: "pmo-ok",
+        title: "个人主页 v2.9.3：实时状态链路升级（PMO 统筹）",
+        status: "in_progress",
+        chat: { title: allowedChat },
+        owner: { name: "PMO  · 工作统筹" },
+        assignee: { kind: "bot", name: "bot:PMO · 工作统筹" },
+        lastActivityAt: NOW - 60_000,
+      },
+      {
+        uid: "pmo-bad-1",
+        title: "镜像任务绝不可采",
+        status: "in_progress",
+        chat: { title: allowedChat },
+        assignee: { kind: "bot", name: "Byte-PMO" },
+        _queriedRole: "cto",
+        lastActivityAt: NOW - 30_000,
+      },
+      {
+        uid: "pmo-bad-2",
+        title: "B 镜像任务绝不可采",
+        status: "in_progress",
+        chat: { title: allowedChat },
+        owner: { name: "B-PMO" },
+        _queriedRole: "cto",
+        lastActivityAt: NOW - 30_000,
+      },
+      {
+        uid: "pmo-bad-3",
+        title: "外部角色绝不可采",
+        status: "in_progress",
+        chat: { title: allowedChat },
+        owner: { name: "External-PMO" },
+        _queriedRole: "ux",
+        lastActivityAt: NOW - 30_000,
+      },
+      {
+        uid: "pmo-bad-4",
+        title: "原型链键绝不可采",
+        status: "in_progress",
+        chat: { title: allowedChat },
+        owner: { name: "constructor" },
+        _queriedRole: "dev",
+        lastActivityAt: NOW - 30_000,
+      },
+      {
+        uid: "pmo-bad-5",
+        title: "CFO 绝不可采",
+        status: "in_progress",
+        chat: { title: allowedChat },
+        owner: { name: "CFO · 财务管家" },
+        _queriedRole: "arch",
+        lastActivityAt: NOW - 30_000,
+      },
+    ],
+    works: [
+      {
+        id: "w-bad-proto",
+        state: "running",
+        role: "__proto__",
+        _queriedRole: "qa",
+        source: { title: allowedChat },
+        startedAt: NOW - 30_000,
+      },
+    ],
+    allowedChats: allowedChat,
+    blockedTerms: "MockSecretCorp",
+    now: NOW,
+  });
+
+  assert.equal(snapshot.lead.id, "cto");
+  assert.equal(snapshot.lead.status, "working");
+  assert.equal(snapshot.activeCount, 1);
+  assert.ok(snapshot.members.every((m) => m.status === "idle"));
+  assert.equal(snapshot.recentItems.length, 1);
+  assert.equal(snapshot.recentItems[0].title, "实时状态链路升级");
+  assert.deepEqual(snapshot.recentItems[0].roles, ["cto"]);
+
+  // 4. collectRawFromOrca dynamically matches PMO  · 工作统筹 and NEVER queries Byte-*/B-*/CFO/COO
+  const queriedBotIds = [];
+  const fakeExec = (_cmd, args) => {
+    if (args[0] === "bot" && args[1] === "list") {
+      return JSON.stringify({
+        ok: true,
+        result: {
+          bots: [
+            { id: "id-pmo", name: "PMO  · 工作统筹" },
+            { id: "id-ux", name: "UX · 产品设计" },
+            { id: "id-arch", name: "Arch · 技术架构" },
+            { id: "id-dev", name: "Dev · 编码实现" },
+            { id: "id-doc", name: "Doc · 文档写作" },
+            { id: "id-qa", name: "QA · 验收评审" },
+            { id: "id-cfo", name: "CFO · 财务管家" },
+            { id: "id-coo", name: "COO · 生活总管" },
+            { id: "id-byte-pmo", name: "Byte-PMO · 工作统筹" },
+            { id: "id-b-dev", name: "B-Dev · 编码实现" },
+          ],
+        },
+      });
+    }
+    const botIdx = args.indexOf("--bot");
+    if (botIdx >= 0) queriedBotIds.push(args[botIdx + 1]);
+    return JSON.stringify({ ok: true, result: { items: [] } });
+  };
+  collectRawFromOrca({ execFileSyncFn: fakeExec });
+  assert.deepEqual(
+    [...new Set(queriedBotIds)].sort(),
+    ["id-arch", "id-dev", "id-doc", "id-pmo", "id-qa", "id-ux"],
+  );
+});
+
+test("v2.9.3 金融与个人资产隐私 Fail-Closed 拦截：含金额/持仓/余额/薪酬/账号整条丢弃，纯工具类标题可安全通过", () => {
+  const allowedChat = "MockAssetsChat";
+  const blocked = "MockSecretCorp,MockRealCity";
+
+  // Financial / amount / asset privacy titles must ALL be dropped (null)
+  const financialSensitiveTitles = [
+    "定投 5000 元计划",
+    "配置 30万元 稳健理财",
+    "目标 1.5 亿复盘",
+    "年度预算 50万 拆解",
+    "转入 12.5万rmb",
+    "海外账户入金 1000 USD",
+    "订阅费 200$ 核对",
+    "报销 500块",
+    "新增 ¥8,888 储蓄",
+    "买入 $1,200.50 指数",
+    "汇款 €500 结算",
+    "调整基金持仓比例",
+    "更新每月净值明细",
+    "核对主卡账户余额",
+    "12月工资条核对",
+    "年度薪酬与绩效复盘",
+    "年终奖分配方案",
+    "房贷提前还款测算",
+    "家庭负债清点",
+    "绑定新银行卡",
+    "更新身份证扫描件",
+    "导出券商账号交易流水",
+  ];
+
+  for (const dirty of financialSensitiveTitles) {
+    assert.equal(
+      sanitizePublicItemTitle(dirty, blocked, { allowedChats: [allowedChat] }),
+      null,
+      `Financial sensitive title must be dropped: ${dirty}`,
+    );
+  }
+
+  // Clean public tool / engineering titles pass safely under non-empty blocklist
+  assert.equal(
+    sanitizePublicItemTitle("个人财务看板", blocked, {
+      allowedChats: [allowedChat],
+    }),
+    "个人财务看板",
+  );
+  assert.equal(
+    sanitizePublicItemTitle("世界足迹与 12 国心愿地图", blocked, {
+      allowedChats: [allowedChat],
+    }),
+    "世界足迹与 12 国心愿地图",
+  );
+
+  // Full snapshot check: 0 sensitive items enter recentItems, clean tool title passes
+  const items = [
+    ...financialSensitiveTitles.map((title, idx) => ({
+      uid: `fin-${idx}`,
+      title,
+      status: "in_progress",
+      chat: { title: allowedChat },
+      owner: { name: "PMO  · 工作统筹" },
+      lastActivityAt: NOW - (idx + 1) * 1000,
+    })),
+    {
+      uid: "fin-clean-tool",
+      title: "个人财务看板",
+      status: "in_progress",
+      chat: { title: allowedChat },
+      owner: { name: "PMO  · 工作统筹" },
+      assignee: { kind: "bot", name: "Dev · 编码实现" },
+      lastActivityAt: NOW - 60_000,
+    },
+  ];
+
+  const { snapshot, jsonText } = buildSanitizedSnapshot({
+    items,
+    works: [],
+    allowedChats: allowedChat,
+    blockedTerms: blocked,
+    now: NOW,
+  });
+
+  assert.equal(snapshot.recentItems.length, 1);
+  assert.equal(snapshot.recentItems[0].title, "个人财务看板");
+  assert.deepEqual(snapshot.recentItems[0].roles, ["cto", "dev"]);
+  for (const leaked of [
+    "5000",
+    "30万",
+    "持仓",
+    "净值明细",
+    "账户余额",
+    "工资",
+    "薪酬",
+    "年终奖",
+    "房贷",
+    "负债",
+    "银行卡",
+    "身份证",
+    "券商账号",
+  ]) {
+    assert.ok(!jsonText.includes(leaked), `Must not leak ${leaked}`);
+  }
+});
+
+test("v2.9.3 OBSIDIAN_BLOCKED_TERMS 自动复用生效，未配置时严格 Fail-Closed，且 launchd 模板合规", () => {
+  // 1. OBSIDIAN_BLOCKED_TERMS in localEnv works without needing PRIVACY_BLOCKLIST
+  const resolvedLocal = resolveBlockedTermsFromEnv(
+    {},
+    { OBSIDIAN_BLOCKED_TERMS: "MockSecretCorp, MockRealCity" },
+  );
+  assert.deepEqual(resolvedLocal, ["MockSecretCorp", "MockRealCity"]);
+
+  // Empty process.env does not shadow localEnv; both sources merge cleanly
+  const resolvedMerged = resolveBlockedTermsFromEnv(
+    { OBSIDIAN_BLOCKED_TERMS: "   ", PRIVACY_BLOCKLIST: "ExtraTerm" },
+    { OBSIDIAN_BLOCKED_TERMS: "MockSecretCorp" },
+  );
+  assert.deepEqual(resolvedMerged, ["MockSecretCorp", "ExtraTerm"]);
+
+  // Neither configured -> empty -> strictly fail-closed
+  const resolvedEmpty = resolveBlockedTermsFromEnv({}, {});
+  assert.deepEqual(resolvedEmpty, []);
+
+  const { snapshot: failClosedSnap, recentItemsEnabled } = buildSanitizedSnapshot(
+    {
+      items: [
+        {
+          uid: "fc-1",
+          title: "个人财务看板",
+          status: "in_progress",
+          chat: { title: "MockAssetsChat" },
+          owner: { name: "PMO  · 工作统筹" },
+          lastActivityAt: NOW - 10_000,
+        },
+      ],
+      works: [],
+      allowedChats: "MockAssetsChat",
+      blockedTerms: resolvedEmpty,
+      now: NOW,
+    },
+  );
+  assert.equal(recentItemsEnabled, false);
+  assert.deepEqual(failClosedSnap.recentItems, []);
+
+  // 2. Verify launchd plist template & setup doc compliance (StartInterval 600, PATH, Logs, zero real home path)
+  const plistPath = path.resolve(
+    path.dirname(new URL(import.meta.url).pathname),
+    "../launchd/com.boxi.ai-team-sync.plist.example",
+  );
+  const plistText = fs.readFileSync(plistPath, "utf8");
+  assert.match(plistText, /<key>StartInterval<\/key>\s*<integer>600<\/integer>/);
+  assert.ok(plistText.includes("/opt/homebrew/bin"));
+  assert.ok(plistText.includes("/Applications/Orca.app/Contents/Resources/bin"));
+  assert.ok(plistText.includes("Library/Logs/ai-team-sync.log"));
+  assert.ok(plistText.includes("Library/Logs/ai-team-sync.err.log"));
+  assert.ok(!/\/Users\//i.test(plistText));
+});
+
+test("v2.9.3 智能截断：覆盖 3 个真实样例、不劈裂英文词、不留未闭合书名号/括号与悬挂连接符", () => {
+  const blocked = "MockSecretCorp";
+
+  // 1. Real sample 1: strip "开启个人主页 " prefix -> full 23-char Gist title intact
+  assert.equal(
+    sanitizePublicItemTitle(
+      "开启个人主页 AI 团队 10 分钟本机 Gist 实时同步",
+      blocked,
+    ),
+    "AI 团队 10 分钟本机 Gist 实时同步",
+  );
+
+  // 2. Real sample 2: full 25-char title with closed 《...》 intact under 28-char cap
+  assert.equal(
+    sanitizePublicItemTitle(
+      "AI 叙事短片《儿子三岁那年，我反复做的一个噩梦》",
+      blocked,
+    ),
+    "AI 叙事短片《儿子三岁那年，我反复做的一个噩梦》",
+  );
+
+  // 3. Real sample 3: clean cut at top-level clause separator "、" inside [10..28]
+  assert.equal(
+    sanitizePublicItemTitle(
+      "个人主页 v2.9.2：01 工作履历与 AI 团队平行重构、04 消除足迹空白与补充 OnePoint/小游戏/AI 视频",
+      blocked,
+    ),
+    "01 工作履历与 AI 团队平行重构",
+  );
+
+  // 4. Never split contiguous ASCII word/number tokens & strip trailing dangling connectors
+  const noHalfAscii = sanitizePublicItemTitle(
+    "实时同步静态站点状态到云端镜像服务并接入 GitHubGist 自动化流水线",
+    blocked,
+  );
+  assert.equal(noHalfAscii, "实时同步静态站点状态到云端镜像服务并接入");
+  assert.ok(!noHalfAscii.endsWith("GitHubG"));
+
+  // 5. Hard cap <= 28 chars: closing bracket past index 27 must NOT push output to 29 chars
+  const twentyNineWithBookMark = "这是一段用于测试精准卡位保留闭合书名号的《完整片名八个字》";
+  assert.equal(Array.from(twentyNineWithBookMark).length, 29);
+  const cappedBookMark = sanitizePublicItemTitle(twentyNineWithBookMark, blocked);
+  assert.equal(cappedBookMark, "这是一段用于测试精准卡位保留闭合书名号的");
+  assert.ok(Array.from(cappedBookMark).length <= 28);
+  assert.ok(!/[《（(「【]/.test(cappedBookMark));
+
+  // QA regression: 25 x "测" + "（测试）" (29 chars) must stay <= 28 and have zero unclosed brackets
+  const qa25PlusParen = `${"测".repeat(25)}（测试）`;
+  assert.equal(Array.from(qa25PlusParen).length, 29);
+  const qaCapped = sanitizePublicItemTitle(qa25PlusParen, blocked);
+  assert.equal(qaCapped, "测".repeat(25));
+  assert.ok(Array.from(qaCapped).length <= 28);
+  assert.ok(!/[《（(「【]/.test(qaCapped));
+
+  // Preserving closing bracket is allowed only when total length stays strictly <= 28
+  const exactTwentyEightBookMark = "这是一段用于测试卡位保留闭合书名号的《完整片名八个字》";
+  assert.equal(Array.from(exactTwentyEightBookMark).length, 27);
+  assert.equal(
+    sanitizePublicItemTitle(exactTwentyEightBookMark, blocked),
+    exactTwentyEightBookMark,
+  );
+
+  // 6. Unclosed bracket/book-title mark in both long AND short (<= 28) titles must be cleaned
+  assert.equal(
+    sanitizePublicItemTitle(
+      "站点交互升级与《一段非常非常非常非常非常非常长的未闭合书名号标题》",
+      blocked,
+    ),
+    "站点交互升级",
+  );
+  assert.equal(
+    sanitizePublicItemTitle(
+      "视觉排版重构与（包含大量超长补充说明文字导致无法在上限内闭合的括号内容）",
+      blocked,
+    ),
+    "视觉排版重构",
+  );
+  assert.equal(
+    sanitizePublicItemTitle("AI 叙事短片《未闭合短标题", blocked),
+    "AI 叙事短片",
+  );
+  assert.equal(
+    sanitizePublicItemTitle("站点交互升级与（未闭合说明", blocked),
+    "站点交互升级",
+  );
+
+  // 7. Frontend sanitizeRecentItems allows >= 36-char titles without truncation
+  const title36 = "这是一段长度恰好三十六字符的公开事项标题用于验证前端放行上限边界零截断版";
+  assert.equal(Array.from(title36).length, 36);
+  const feItems = sanitizeRecentItems(
+    [{ date: "12.29", title: title36, status: "working", roles: ["cto"] }],
+    3,
+  );
+  assert.equal(feItems.length, 1);
+  assert.equal(feItems[0].title, title36);
 });

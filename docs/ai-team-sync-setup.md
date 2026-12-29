@@ -41,8 +41,8 @@ pnpm status:sync
 ```
 
 > **4 层安全门禁说明**：
-> 1. **Fail-Closed 白名单**：未配置 `AI_TEAM_ALLOWED_CHATS` 时强制拒绝采集；仅精确匹配白名单会话与 6 位核心角色（`cto / ux / arch / dev / doc / qa`），自动丢弃外部或非白名单角色。
-> 2. **近期事项双层 Fail-Closed 脱敏**：未配置 `OBSIDIAN_BLOCKED_TERMS`（或 `PRIVACY_BLOCKLIST`）时自动关闭动态近期事项提取（前端回退 Obsidian SSR 事项，绝不透传原始标题）；启用后若原标题或关联字段命中阻断词、邮箱、路径、URL、密钥/Token、高熵串、非白名单 Bot/称谓、手机号/证件号或工作会话，直接整条丢弃，随后剥离内部前缀/版本号/过程后缀并截断至 `<= 24` 字。
+> 1. **Fail-Closed 白名单**：未配置 `AI_TEAM_ALLOWED_CHATS` 时强制拒绝采集；仅精确匹配白名单会话与 6 位核心角色（领队 `PMO · 工作统筹` / 兼容旧称 `CTO · 工作总控` 映射为 `cto`，以及 `ux / arch / dev / doc / qa`），自动丢弃外部或非白名单角色。
+> 2. **近期事项双层 Fail-Closed 脱敏**：自动复用 `.env.local` 中的 `OBSIDIAN_BLOCKED_TERMS`（无需重复配置 `PRIVACY_BLOCKLIST`）；当两者均未配置时自动关闭动态近期事项提取（前端回退 Obsidian SSR 事项，绝不透传原始标题）；启用后若原标题或关联字段命中阻断词、具体金额/持仓/余额/薪酬/账号等金融隐私、邮箱、路径、URL、密钥/Token、高熵串、非白名单 Bot/称谓、手机号/证件号或工作会话，直接整条丢弃，随后剥离内部前缀/版本号/过程后缀并智能断句至 `<= 28` 字（不劈裂英文词、不留未闭合书名号/括号）。
 > 3. **整包复扫拦截**：序列化 JSON 前再次执行全量敏感词与内置阻断规则门禁，命中即中止本地写入与 Gist 推送。
 > 4. **节流与心跳**：`StartInterval = 600`（每 10 分钟执行一次）；状态或近期事项有变化时立即推送，无变化时跳过请求，满 `20` 分钟（每 2 个 10 分钟周期）自动发一次保活心跳，相对前端 `30` 分钟过期降级阈值留出完整 `10` 分钟安全余量。
 
@@ -66,10 +66,12 @@ pnpm status:sync
    NODE_BIN="$(which node)"
    REPO_DIR="$(pwd)"
    PLIST_DST="$HOME/Library/LaunchAgents/com.boxi.ai-team-sync.plist"
+   mkdir -p "$HOME/Library/Logs" "$HOME/Library/LaunchAgents"
 
    sed \
      -e "s|/path/to/node|${NODE_BIN}|g" \
      -e "s|/path/to/boxizen.github.io|${REPO_DIR}|g" \
+     -e "s|/path/to/home|${HOME}|g" \
      scripts/launchd/com.boxi.ai-team-sync.plist.example > "${PLIST_DST}"
 
    launchctl unload "${PLIST_DST}" 2>/dev/null || true
@@ -83,13 +85,13 @@ pnpm status:sync
    launchctl list | grep com.boxi.ai-team-sync
 
    # 查看最近运行日志
-   tail -n 20 /tmp/com.boxi.ai-team-sync.out.log /tmp/com.boxi.ai-team-sync.err.log
+   tail -n 20 ~/Library/Logs/ai-team-sync.log ~/Library/Logs/ai-team-sync.err.log
 
    # 临时停止定时任务
    launchctl unload ~/Library/LaunchAgents/com.boxi.ai-team-sync.plist
    ```
 
-> 若你的 `orca` CLI 安装在自定义目录（例如 `~/.local/bin`），请将 `PLIST_DST` 中 `EnvironmentVariables.PATH` 补上该目录后再 `unload && load`。
+> 模板 `PATH` 默认已包含 `/Applications/Orca.app/Contents/Resources/bin`、`$HOME/.local/bin` 与 `/opt/homebrew/bin`。若你的 `orca` 或 `node` 安装在其他自定义目录，请将 `PLIST_DST` 中 `EnvironmentVariables.PATH` 补上该目录后再 `unload && load`。
 
 ---
 

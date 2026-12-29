@@ -2,13 +2,14 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { parseEnv } from "node:util";
 import { fileURLToPath } from "node:url";
-import { runStatusSync } from "./lib/ai-team-status.mjs";
+import {
+  resolveBlockedTermsFromEnv,
+  runStatusSync,
+} from "./lib/ai-team-status.mjs";
 
-function readLocalEnv() {
+function readLocalEnv(envPath) {
   try {
-    return parseEnv(
-      readFileSync(new URL("../.env.local", import.meta.url), "utf8"),
-    );
+    return parseEnv(readFileSync(envPath, "utf8"));
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
     return {};
@@ -23,11 +24,15 @@ function getArgValue(args, flag) {
   return val;
 }
 
-const localEnv = readLocalEnv();
 const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run");
 const force = args.includes("--force");
 const repoRoot = fileURLToPath(new URL("../", import.meta.url));
+const envFlag = getArgValue(args, "--env-file");
+const envPath = envFlag
+  ? path.resolve(repoRoot, envFlag)
+  : path.join(repoRoot, ".env.local");
+const localEnv = readLocalEnv(envPath);
 const outFlag = getArgValue(args, "--out");
 const outPath = outFlag
   ? path.resolve(repoRoot, outFlag)
@@ -35,11 +40,7 @@ const outPath = outFlag
 
 const allowedChats =
   process.env.AI_TEAM_ALLOWED_CHATS ?? localEnv.AI_TEAM_ALLOWED_CHATS;
-const blockedTerms =
-  process.env.OBSIDIAN_BLOCKED_TERMS ??
-  localEnv.OBSIDIAN_BLOCKED_TERMS ??
-  process.env.PRIVACY_BLOCKLIST ??
-  localEnv.PRIVACY_BLOCKLIST;
+const blockedTerms = resolveBlockedTermsFromEnv(process.env, localEnv);
 const gistId = process.env.AI_TEAM_GIST_ID ?? localEnv.AI_TEAM_GIST_ID;
 const gistToken = process.env.AI_TEAM_GIST_TOKEN ?? localEnv.AI_TEAM_GIST_TOKEN;
 

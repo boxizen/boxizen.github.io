@@ -17,7 +17,7 @@
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key>
-    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+    <string>/Applications/Orca.app/Contents/Resources/bin:/path/to/home/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
   </dict>
 
   <!-- 每 10 分钟静默采集并同步一次；Mac 休眠时自动暂停，唤醒后恢复 -->
@@ -28,8 +28,8 @@
   <true/>
 
   <key>StandardOutPath</key>
-  <string>/tmp/com.boxi.ai-team-sync.out.log</string>
+  <string>/path/to/home/Library/Logs/ai-team-sync.log</string>
   <key>StandardErrorPath</key>
-  <string>/tmp/com.boxi.ai-team-sync.err.log</string>
+  <string>/path/to/home/Library/Logs/ai-team-sync.err.log</string>
 </dict>
 </plist>

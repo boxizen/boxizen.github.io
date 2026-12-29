@@ -107,7 +107,7 @@ export function sanitizeRecentItems(rawItems, maxItems = 3) {
     if (typeof rawTitle !== "string" || FORBIDDEN_PROTO_KEYS.has(rawTitle.trim())) {
       continue;
     }
-    const title = sanitizePublicText(rawTitle, 32);
+    const title = sanitizePublicText(rawTitle, 36);
     if (!title) continue;
 
     const rawDate = Object.hasOwn(entry, "date") ? entry.date : "";

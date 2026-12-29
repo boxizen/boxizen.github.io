@@ -1727,6 +1727,21 @@ html.is-dark .ait-wrap {
   .ait-mini-trio {
     display: none;
   }
+  .ait-recent-row {
+    align-items: baseline;
+    gap: 8px;
+    padding: 6px 0;
+  }
+  .ait-recent-title {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+  .ait-recent-row.is-matched .ait-recent-title {
+    font-weight: 400;
+  }
 }
 .ait-mob-hub {
   width: 100%;

@@ -4,7 +4,7 @@ title: AI 团队
 enabled: true
 defaultExpanded: false
 staleAfterMinutes: 30
-liveStatusUrl: ""
+liveStatusUrl: https://gist.githubusercontent.com/boxizen/ee3328b178a8ef31c5a1989ca36e25ae/raw/ai-team-status.json
 recentUpdate: AI 团队点阵状态架构已上线
 updatedAt: 2026-12-28T20:45:00+08:00
 recentItems:

@@ -662,7 +662,7 @@ const clientPayload = JSON.stringify({
         ) {
           continue;
         }
-        var title = sanitizeText(rawTitle, 32);
+        var title = sanitizeText(rawTitle, 36);
         if (!title) continue;
 
         var rawDate = hasOwn(entry, "date") ? entry.date : "";

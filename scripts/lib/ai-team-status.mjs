@@ -9,7 +9,7 @@ export const SCHEMA_VERSION = 1;
 export const DEFAULT_STALE_AFTER_MINUTES = 30;
 export const DEFAULT_HEARTBEAT_MINUTES = 20;
 export const MAX_RECENT_ITEMS = 3;
-export const MAX_RECENT_ITEM_TITLE_LEN = 24;
+export const MAX_RECENT_ITEM_TITLE_LEN = 28;
 export const GIST_FILENAME = "ai-team-status.json";
 export const GIST_ID_RE = /^[a-f0-9]{16,64}$/i;
 export const LEAD_ROLE_ID = "cto";
@@ -99,6 +99,11 @@ const SENSITIVE_CONTENT_PATTERNS = [
   // Phone numbers (11-digit mobile) & 18-digit ID numbers
   /(?<!\d)1[3-9]\d{9}(?!\d)/,
   /(?<!\d)\d{17}[\dXx](?!\d)/,
+  // Financial amounts & personal asset/income/account privacy (fail-closed)
+  /(?:\d+(?:,\d{3})*(?:\.\d+)?)\s*(?:万|亿|千|百|[kmb])?\s*(?:元|块|(?:rmb|cny|usd|hkd|eur|gbp|jpy)(?![a-z])|\$|¥|￥|€|£)/i,
+  /(?:¥|￥|\$|€|£|(?<![a-z])(?:hk\$|us\$|rmb|cny|usd|hkd|eur|gbp|jpy))\s*\d+(?:,\d{3})*(?:\.\d+)?(?:\s*[万亿千百kKmMbB])?/i,
+  /(?:\d+(?:,\d{3})*(?:\.\d+)?)\s*[万亿]/,
+  /持仓|净值明细|账户余额|余额明细|资产余额|总资产|净资产|工资|薪资|薪酬|年终奖|月薪|年薪|房贷|车贷|负债|还贷|贷款余额|银行卡|储蓄卡|信用卡|身份证|护照号|券商账号|证券账号|资金账号|交易密码|实盘明细|盈亏明细/,
   // Internal/private indicators
   new RegExp("\x65\x64\x77\x69\x69\x6e", "i"),
   /工作\s*\|/,
@@ -115,13 +120,139 @@ const BUILTIN_FORBIDDEN_PATTERNS = [
 const ITEM_PREFIX_PATTERNS = [
   /^[\[【][^\]】]{1,24}[\]】]\s*/,
   /^(?:item\s*#?\d+|#\d+)\s*[:：\-—·.]*\s*/i,
-  /^(?:个人主页|个人博客|个人站点|个人项目|个人网站|主站|个人)\s*(?:v\d+(?:\.\d+)*(?:-[a-z0-9]+)?)?\s*[:：\-—·|/]*\s*/i,
+  /^(?:开启)?(?:个人主页|个人博客|个人站点|个人项目|个人网站|主站)\s*(?:v\d+(?:\.\d+)*(?:-[a-z0-9]+)?)?\s*[:：\-—·|/]*\s*/i,
+  /^个人\s*(?:v\d+(?:\.\d+)*(?:-[a-z0-9]+)?\s*[:：\-—·|/]*|[:：\-—·|/]+)\s*/i,
   /^v\d+(?:\.\d+)+(?:-[a-z0-9]+)?\s*[:：\-—·|/]*\s*/i,
   /^(?:P[0-3]|T\d+)\s*[:：\-—·.]\s*/i,
 ];
 
+const OPEN_TO_CLOSE_BRACKET = Object.freeze({
+  "《": "》",
+  "（": "）",
+  "(": ")",
+  "「": "」",
+  "【": "】",
+});
+
+const CLOSE_TO_OPEN_BRACKET = Object.freeze({
+  "》": "《",
+  "）": "（",
+  ")": "(",
+  "」": "「",
+  "】": "【",
+});
+
+const CLAUSE_SEP_RE = /^[、，,；;：—–]$/;
+const ASCII_TOKEN_CHAR_RE = /^[A-Za-z0-9._-]$/;
+const TRAILING_CONNECTOR_RE = /[\s:：\-—–·|/、，,;；与及和]+$/g;
+
+function getUnclosedBrackets(chars, endIdx) {
+  const stack = [];
+  for (let i = 0; i < endIdx && i < chars.length; i++) {
+    const ch = chars[i];
+    if (Object.hasOwn(OPEN_TO_CLOSE_BRACKET, ch)) {
+      stack.push({ ch, idx: i });
+    } else if (Object.hasOwn(CLOSE_TO_OPEN_BRACKET, ch)) {
+      const expectedOpen = CLOSE_TO_OPEN_BRACKET[ch];
+      for (let j = stack.length - 1; j >= 0; j--) {
+        if (stack[j].ch === expectedOpen) {
+          stack.splice(j, 1);
+          break;
+        }
+      }
+    }
+  }
+  return stack;
+}
+
+function smartTruncateTitle(text, maxLen = MAX_RECENT_ITEM_TITLE_LEN) {
+  const chars = Array.from(text);
+
+  // Guard all title lengths (including <= maxLen) against unclosed brackets/book-title marks
+  if (chars.length <= maxLen) {
+    const shortUnclosed = getUnclosedBrackets(chars, chars.length);
+    if (shortUnclosed.length === 0) return text;
+    return chars
+      .slice(0, shortUnclosed[0].idx)
+      .join("")
+      .replace(TRAILING_CONNECTOR_RE, "")
+      .trim();
+  }
+
+  // 1. Prefer cutting cleanly at the last top-level clause separator within [10..maxLen]
+  let depth = 0;
+  let lastClauseSep = -1;
+  const searchEnd = Math.min(maxLen, chars.length - 1);
+  for (let i = 0; i <= searchEnd; i++) {
+    const ch = chars[i];
+    if (Object.hasOwn(OPEN_TO_CLOSE_BRACKET, ch)) {
+      depth += 1;
+      continue;
+    }
+    if (Object.hasOwn(CLOSE_TO_OPEN_BRACKET, ch)) {
+      depth = Math.max(0, depth - 1);
+      continue;
+    }
+    if (depth === 0 && i >= 10 && i <= maxLen) {
+      const isColonSep = ch === ":" && i + 1 < chars.length && /\s/.test(chars[i + 1]);
+      if (CLAUSE_SEP_RE.test(ch) || isColonSep) {
+        lastClauseSep = i;
+      }
+    }
+  }
+
+  let cut = maxLen;
+  if (lastClauseSep >= 10) {
+    cut = lastClauseSep;
+  } else if (
+    cut < chars.length &&
+    ASCII_TOKEN_CHAR_RE.test(chars[cut - 1]) &&
+    ASCII_TOKEN_CHAR_RE.test(chars[cut])
+  ) {
+    // 2. Avoid splitting contiguous ASCII word/number tokens
+    let back = cut;
+    while (back > 0 && ASCII_TOKEN_CHAR_RE.test(chars[back - 1])) {
+      back -= 1;
+    }
+    if (back >= 2) {
+      cut = back;
+    }
+  }
+
+  // 3. Never leave unclosed brackets/book-title marks, and never exceed maxLen
+  const unclosed = getUnclosedBrackets(chars, cut);
+  if (unclosed.length > 0) {
+    const top = unclosed[unclosed.length - 1];
+    if (
+      unclosed.length === 1 &&
+      cut + 1 <= maxLen &&
+      cut < chars.length &&
+      chars[cut] === OPEN_TO_CLOSE_BRACKET[top.ch]
+    ) {
+      cut += 1;
+    } else {
+      cut = unclosed[0].idx;
+    }
+  }
+
+  let result = chars.slice(0, cut).join("").replace(TRAILING_CONNECTOR_RE, "").trim();
+
+  // Final guard against any trailing unclosed bracket after connector cleanup
+  const finalChars = Array.from(result);
+  const residual = getUnclosedBrackets(finalChars, finalChars.length);
+  if (residual.length > 0) {
+    result = finalChars
+      .slice(0, residual[0].idx)
+      .join("")
+      .replace(TRAILING_CONNECTOR_RE, "")
+      .trim();
+  }
+
+  return result;
+}
+
 const ITEM_SUFFIX_PATTERNS = [
-  /\s*[（(][^）)]*(?:UX|UI|QA|CTO|Arch|Dev|Doc|设计稿|交互设计|视觉设计|方案评审|研发实施|工程实现|独立验收|回归测试|验收|单测|开发|联调)[^）)]*[）)]\s*$/i,
+  /\s*[（(][^）)]*(?:UX|UI|QA|CTO|PMO|Arch|Dev|Doc|设计稿|交互设计|视觉设计|方案评审|研发实施|工程实现|独立验收|回归测试|验收|单测|开发|联调)[^）)]*[）)]\s*$/i,
   /(?:[\s\-—·/+|、与及和]+(?:UX\s*设计|UI\s*设计|视觉设计|交互设计|技术方案|架构设计|方案评审|工程实现|研发实现|编码实现|研发与验收|独立验收|QA\s*验收|回归质检|联调测试|联调))+\s*$/i,
 ];
 
@@ -144,6 +275,10 @@ const EXACT_ROLE_IDENTITY_MAP = new Map([
   ["bot:cto", "cto"],
   ["cto · 工作总控", "cto"],
   ["bot:cto · 工作总控", "cto"],
+  ["pmo", "cto"],
+  ["bot:pmo", "cto"],
+  ["pmo · 工作统筹", "cto"],
+  ["bot:pmo · 工作统筹", "cto"],
   ["ux", "ux"],
   ["bot:ux", "ux"],
   ["ux · 产品设计", "ux"],
@@ -200,12 +335,26 @@ function getRecentPhrase(roleId) {
     : "体验细节更新";
 }
 
+export function resolveBlockedTermsFromEnv(env = process.env, localEnv = {}) {
+  const merged = [];
+  for (const src of [
+    env?.OBSIDIAN_BLOCKED_TERMS,
+    localEnv?.OBSIDIAN_BLOCKED_TERMS,
+    env?.PRIVACY_BLOCKLIST,
+    localEnv?.PRIVACY_BLOCKLIST,
+  ]) {
+    for (const term of parseBlockedTerms(src)) {
+      merged.push(term);
+    }
+  }
+  return parseBlockedTerms(merged);
+}
+
 function resolveExplicitBlocklist(blockedTerms, privacyBlocklist) {
-  const raw =
-    blockedTerms !== undefined && blockedTerms !== null
-      ? blockedTerms
-      : privacyBlocklist;
-  return parseBlockedTerms(raw);
+  return parseBlockedTerms([
+    ...parseBlockedTerms(blockedTerms),
+    ...parseBlockedTerms(privacyBlocklist),
+  ]);
 }
 
 function containsSensitiveText(text, terms, allowedChats = []) {
@@ -281,14 +430,7 @@ export function sanitizePublicItemTitle(
     if (cleaned === before) break;
   }
 
-  const chars = Array.from(cleaned);
-  if (chars.length > MAX_RECENT_ITEM_TITLE_LEN) {
-    cleaned = chars
-      .slice(0, MAX_RECENT_ITEM_TITLE_LEN)
-      .join("")
-      .replace(/[\s:：\-—·|/、，,]+$/g, "")
-      .trim();
-  }
+  cleaned = smartTruncateTitle(cleaned, MAX_RECENT_ITEM_TITLE_LEN);
 
   if (Array.from(cleaned).length < 2) {
     cleaned = String(fallback || "站点体验与能力更新").trim();
