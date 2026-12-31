@@ -36,8 +36,13 @@ export interface ArchivePhoto {
   href?: string;
 }
 
+export const DEFAULT_SITE_URL = "https://liziro.com";
+export const DEFAULT_SITE_HOST = "liziro.com";
+
 export const SITE = {
   brand: "Boxi",
+  url: DEFAULT_SITE_URL,
+  host: DEFAULT_SITE_HOST,
   eyebrow: "Boxi, build with AI.",
   heroTitle: "所见、所思，和一些小作品",
   heroSub: "工程实践、个人随笔与 35mm 影像。",

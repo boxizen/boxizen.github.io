@@ -18,6 +18,8 @@ export interface Props {
   current?: "profile" | "works" | "writing" | "footprints";
   isHome?: boolean;
   hasWorks?: boolean;
+  ogType?: "website" | "article";
+  noindex?: boolean;
 }
 
 const {
@@ -26,7 +28,12 @@ const {
   current,
   isHome = false,
   hasWorks = true,
+  ogType = "website",
+  noindex = false,
 } = Astro.props;
+
+const siteBase = Astro.site ?? new URL(SITE.url);
+const canonicalUrl = new URL(Astro.url.pathname, siteBase).href;
 
 const about = await getEntry("pages", "about");
 const socials = about?.data.socials ?? [];
@@ -40,6 +47,13 @@ const commandIndex = await buildCommandIndex();
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content={description} />
+    {!noindex && <link rel="canonical" href={canonicalUrl} />}
+    {noindex && <meta name="robots" content="noindex" />}
+    <meta property="og:site_name" content={SITE.brand} />
+    <meta property="og:type" content={ogType} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    {!noindex && <meta property="og:url" content={canonicalUrl} />}
     <link rel="icon" href="/favicon.ico" sizes="32x32" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" sizes="any" />
     <title>{title}</title>

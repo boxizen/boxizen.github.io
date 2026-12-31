@@ -702,25 +702,25 @@ test("P0 严格精确白名单回归：External-Dev 与 UnknownRole-UX 分别位
 });
 
 test("P1/P2 回归：响应 URL 跨源白名单拦截与原型链属性名（constructor / __proto__ / toString）安全防御", () => {
-  // P1 response URL whitelist
+  // P1 response URL whitelist (custom domain liziro.com & Gist Raw URL)
   assert.equal(
     isAllowedLiveResponseUrl(
-      "https://boxizen.github.io/data/ai-team-status.json",
-      "https://boxizen.github.io",
+      "https://liziro.com/data/ai-team-status.json",
+      "https://liziro.com",
     ),
     true,
   );
   assert.equal(
     isAllowedLiveResponseUrl(
-      "https://gist.githubusercontent.com/boxizen/0123456789abcdef/raw/ai-team-status.json",
-      "https://boxizen.github.io",
+      "https://gist.githubusercontent.com/boxizen/ee3328b178a8ef31c5a1989ca36e25ae/raw/ai-team-status.json",
+      "https://liziro.com",
     ),
     true,
   );
   assert.equal(
     isAllowedLiveResponseUrl(
       "https://evil.example.com/status.json",
-      "https://boxizen.github.io",
+      "https://liziro.com",
     ),
     false,
   );

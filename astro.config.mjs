@@ -11,8 +11,28 @@ function hasRealContent(rootDir) {
   return false;
 }
 
+export const DEFAULT_SITE_URL = "https://liziro.com";
+
+export function resolveSiteUrl(raw = process.env.SITE_URL) {
+  const value = String(raw ?? "").trim();
+  if (!value) return DEFAULT_SITE_URL;
+  let parsed;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw Error(`无效的 SITE_URL：${value}`);
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw Error(`SITE_URL 仅支持 http/https 协议：${value}`);
+  }
+  if (parsed.username || parsed.password) {
+    throw Error(`SITE_URL 不允许包含凭据：${value}`);
+  }
+  return parsed.origin + parsed.pathname.replace(/\/+$/, "");
+}
+
 export default {
-  site: "https://boxizen.github.io",
+  site: resolveSiteUrl(),
   output: "static",
   integrations: [
     {

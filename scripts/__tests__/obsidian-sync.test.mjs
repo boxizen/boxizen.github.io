@@ -104,12 +104,13 @@ test("安全错误保留上一次同步的文章和附件", (t) => {
   }
 });
 
-test("清理过期同步图时绝不误删 public/images/studio 与 favicon", (t) => {
+test("清理过期同步图时绝不误删 public/images/studio、favicon 与 CNAME", (t) => {
   const { note, write, run, dest } = fixture(t);
   fs.mkdirSync(dest + "/public/images/studio", { recursive: true });
   fs.writeFileSync(dest + "/public/images/studio/mono-portrait.webp", "studio");
   fs.writeFileSync(dest + "/public/favicon.ico", "ico");
   fs.writeFileSync(dest + "/public/favicon.svg", "<svg/>");
+  fs.writeFileSync(dest + "/public/CNAME", "liziro.com\n");
 
   write("assets/temp.png", "synced-img");
   note("hello", "![[temp.png]]");
@@ -121,13 +122,14 @@ test("清理过期同步图时绝不误删 public/images/studio 与 favicon", (t
   assert.deepEqual(run().errors, []);
   assert.deepEqual(fs.readdirSync(dest + "/public/blog-assets"), []);
 
-  // Studio images and favicons must remain completely untouched
+  // Studio images, favicons, and CNAME must remain completely untouched
   assert.equal(
     fs.readFileSync(dest + "/public/images/studio/mono-portrait.webp", "utf8"),
     "studio",
   );
   assert.equal(fs.readFileSync(dest + "/public/favicon.ico", "utf8"), "ico");
   assert.equal(fs.readFileSync(dest + "/public/favicon.svg", "utf8"), "<svg/>");
+  assert.equal(fs.readFileSync(dest + "/public/CNAME", "utf8"), "liziro.com\n");
 });
 
 test("OBSIDIAN_BLOCKED_TERMS 命中 frontmatter 或正文时阻断同步并暂停清理", (t) => {

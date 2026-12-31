@@ -14,7 +14,7 @@ export interface Props {
 }
 
 const { socials, signoff = "欢迎来信交流" } = Astro.props;
-const siteHost = Astro.site?.host ?? "boxizen.github.io";
+const siteHost = Astro.site?.host ?? SITE.host;
 
 type FooterEntryKind = "github" | "email" | "wechat" | "link" | "copy" | "muted";
 

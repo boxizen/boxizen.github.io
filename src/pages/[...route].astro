@@ -101,6 +101,7 @@ const renderedStack =
   title={`${item ? item.data.title : sectionTitle} · Boxi`}
   description={item?.data.summary || `${sectionTitle} · Boxi`}
   current={navCurrent}
+  ogType={item ? "article" : "website"}
 >
   {
     item && DetailContent ? (
