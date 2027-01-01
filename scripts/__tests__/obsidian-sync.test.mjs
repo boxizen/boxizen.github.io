@@ -1,8 +1,23 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
-import { sync } from "../lib/obsidian-sync.mjs";
+import {
+  DEFAULT_S3_MAX_SYNCED_ASSET_BYTES,
+  sync,
+} from "../lib/obsidian-sync.mjs";
+import {
+  IMMUTABLE_CACHE_CONTROL,
+  KNOWN_S3_ERROR_CODES,
+  buildObjectUrl,
+  contentTypeForPath,
+  createS3MediaClient,
+  extractSafeS3ErrorCode,
+  resolveS3MediaConfig,
+  signS3Request,
+} from "../lib/s3-media.mjs";
 function fixture(t) {
   const dir = fs.mkdtempSync(os.tmpdir() + "/blog-");
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -24,12 +39,13 @@ function fixture(t) {
     dest,
     note,
     write,
-    run: (dry = false, opts = {}) => sync({ source, dest, dry, ...opts }),
+    run: (dry = false, opts = {}) =>
+      sync({ source, dest, dry, s3: null, ...opts }),
     read: (name) =>
       fs.readFileSync(dest + "/src/content/posts/" + name + ".md", "utf8"),
   };
 }
-test("只有显式发布的文章参与双链解析", (t) => {
+test("只有显式发布的文章参与双链解析", async (t) => {
   const { note, write, run, read, dest } = fixture(t);
   note("a", "[[b]] [[dir/secret]] [[b|别名]] [[draft]]");
   note("b", "", "publish: true\nslug: hello");
@@ -41,14 +57,14 @@ test("只有显式发布的文章参与双链解析", (t) => {
   note(".hidden");
   note("README");
   write("README.md.md", "---\npublish: true\n---");
-  assert.deepEqual(run().errors, []);
+  assert.deepEqual((await run()).errors, []);
   assert.deepEqual(fs.readdirSync(dest + "/src/content/posts").sort(), [
     "a.md",
     "b.md",
   ]);
   assert.match(read("a"), /\[b\]\(\/posts\/hello\) secret 别名 draft/);
 });
-test("预演、图片去重、幂等和撤稿", (t) => {
+test("预演、图片去重、幂等和撤稿", async (t) => {
   const { note, write, run, read, dest } = fixture(t);
   write("assets/p.png", "img");
   note(
@@ -56,19 +72,22 @@ test("预演、图片去重、幂等和撤稿", (t) => {
     "![[p.png]] ![[assets/p.png|图]] ![a](assets/p.png) ![b](../assets/p.png)",
     "publish: true\ncover: assets/p.png",
   );
-  assert.equal(run(true).events.length, 2);
+  assert.equal((await run(true)).events.length, 2);
   assert.deepEqual(fs.readdirSync(dest), []);
-  assert.deepEqual(run().errors, []);
+  assert.deepEqual((await run()).errors, []);
   assert.equal(read("a").match(/\/blog-assets\/[a-f0-9]{20}\.png/g).length, 5);
-  assert.ok(run().events.every((e) => e.startsWith("跳过")));
+  assert.ok((await run()).events.every((e) => e.startsWith("跳过")));
   note("a", "", "publish: false");
-  assert.equal(run(true).events.filter((e) => e.startsWith("删除")).length, 2);
+  assert.equal(
+    (await run(true)).events.filter((e) => e.startsWith("删除")).length,
+    2,
+  );
   assert.ok(read("a"));
-  run();
+  await run();
   assert.deepEqual(fs.readdirSync(dest + "/public/blog-assets"), []);
   assert.throws(() => read("a"));
 });
-test("拒绝目录和文件链接、越界图片、私密路径", (t) => {
+test("拒绝目录和文件链接、越界图片、私密路径", async (t) => {
   const { note, source, dir, run, dest } = fixture(t);
   fs.writeFileSync(dir + "/outside.png", "secret");
   fs.symlinkSync(dir, source + "/trips");
@@ -83,20 +102,20 @@ test("拒绝目录和文件链接、越界图片、私密路径", (t) => {
     "01 资产管理",
     "C:\\private",
   ].forEach((s, i) => note("bad" + i, s));
-  assert.equal(run().errors.length, 9);
+  assert.equal((await run()).errors.length, 9);
   assert.deepEqual(fs.readdirSync(dest), []);
 });
 
-test("安全错误保留上一次同步的文章和附件", (t) => {
+test("安全错误保留上一次同步的文章和附件", async (t) => {
   const { note, write, run, read, dest } = fixture(t);
   write("assets/map.png", "map");
   note("walk", "![[map.png]]");
-  assert.deepEqual(run().errors, []);
+  assert.deepEqual((await run()).errors, []);
   const original = read("walk");
   const assets = fs.readdirSync(dest + "/public/blog-assets");
   note("walk", "02\x20主题");
   for (const dry of [true, false]) {
-    const result = run(dry);
+    const result = await run(dry);
     assert.equal(result.errors.length, 1);
     assert.ok(!result.events.some((event) => event.startsWith("删除 ")));
     assert.equal(read("walk"), original);
@@ -104,7 +123,7 @@ test("安全错误保留上一次同步的文章和附件", (t) => {
   }
 });
 
-test("清理过期同步图时绝不误删 public/images/studio、favicon 与 CNAME", (t) => {
+test("清理过期同步图时绝不误删 public/images/studio、favicon 与 CNAME", async (t) => {
   const { note, write, run, dest } = fixture(t);
   fs.mkdirSync(dest + "/public/images/studio", { recursive: true });
   fs.writeFileSync(dest + "/public/images/studio/mono-portrait.webp", "studio");
@@ -114,12 +133,12 @@ test("清理过期同步图时绝不误删 public/images/studio、favicon 与 CN
 
   write("assets/temp.png", "synced-img");
   note("hello", "![[temp.png]]");
-  assert.deepEqual(run().errors, []);
+  assert.deepEqual((await run()).errors, []);
   assert.equal(fs.readdirSync(dest + "/public/blog-assets").length, 1);
 
   // Unpublish post to trigger stale pruning
   note("hello", "", "publish: false");
-  assert.deepEqual(run().errors, []);
+  assert.deepEqual((await run()).errors, []);
   assert.deepEqual(fs.readdirSync(dest + "/public/blog-assets"), []);
 
   // Studio images, favicons, and CNAME must remain completely untouched
@@ -132,14 +151,14 @@ test("清理过期同步图时绝不误删 public/images/studio、favicon 与 CN
   assert.equal(fs.readFileSync(dest + "/public/CNAME", "utf8"), "liziro.com\n");
 });
 
-test("OBSIDIAN_BLOCKED_TERMS 命中 frontmatter 或正文时阻断同步并暂停清理", (t) => {
+test("OBSIDIAN_BLOCKED_TERMS 命中 frontmatter 或正文时阻断同步并暂停清理", async (t) => {
   const { note, write, run, read, dest } = fixture(t);
   const terms = "MockCity,MockCorp\nMockNick";
 
   // Seed one valid synced note + asset
   write("assets/ok.png", "ok");
   note("clean", "![[ok.png]]\n正常公开正文", "publish: true\ntitle: 公开记录");
-  assert.deepEqual(run(false, { blockedTerms: terms }).errors, []);
+  assert.deepEqual((await run(false, { blockedTerms: terms })).errors, []);
   const original = read("clean");
   const assets = fs.readdirSync(dest + "/public/blog-assets");
 
@@ -151,7 +170,7 @@ test("OBSIDIAN_BLOCKED_TERMS 命中 frontmatter 或正文时阻断同步并暂�
   note("clean", "", "publish: false");
 
   for (const dry of [true, false]) {
-    const res = run(dry, { blockedTerms: terms });
+    const res = await run(dry, { blockedTerms: terms });
     assert.equal(res.errors.length, 3);
     assert.ok(res.errors.every((e) => e.includes("命中敏感屏蔽词")));
     assert.ok(!res.events.some((e) => e.startsWith("删除 ")));
@@ -163,7 +182,7 @@ test("OBSIDIAN_BLOCKED_TERMS 命中 frontmatter 或正文时阻断同步并暂�
   }
 });
 
-test("draft 字段 fail-closed 严格拦截字符串与非 false 真值", (t) => {
+test("draft 字段 fail-closed 严格拦截字符串与非 false 真值", async (t) => {
   const { note, run, dest } = fixture(t);
   note("ok-omitted", "ok", "publish: true");
   note("ok-bool-false", "ok", "publish: true\ndraft: false");
@@ -178,7 +197,7 @@ test("draft 字段 fail-closed 严格拦截字符串与非 false 真值", (t) =>
   note("blocked-num-one", "no", "publish: true\ndraft: 1");
   note("blocked-str-wip", "no", 'publish: true\ndraft: "wip"');
 
-  const res = run();
+  const res = await run();
   assert.deepEqual(res.errors, []);
   assert.deepEqual(fs.readdirSync(dest + "/src/content/posts").sort(), [
     "ok-bool-false.md",
@@ -188,7 +207,7 @@ test("draft 字段 fail-closed 严格拦截字符串与非 false 真值", (t) =>
   ]);
 });
 
-test("pages/travel.md 正常同步 trips/groups 结构并受敏感词门禁保护", (t) => {
+test("pages/travel.md 正常同步 trips/groups 结构并受敏感词门禁保护", async (t) => {
   const { write, run, dest } = fixture(t);
   const terms = "MockSecret";
   const travelDoc = [
@@ -228,7 +247,7 @@ test("pages/travel.md 正常同步 trips/groups 结构并受敏感词门禁保�
   write("pages/about.md", "---\npublish: true\ntitle: Boxi\n---\n公开简介");
   write("pages/travel.md", travelDoc);
 
-  const first = run(false, { blockedTerms: terms });
+  const first = await run(false, { blockedTerms: terms });
   assert.deepEqual(first.errors, []);
   assert.deepEqual(fs.readdirSync(dest + "/src/content/pages").sort(), [
     "about.md",
@@ -246,7 +265,7 @@ test("pages/travel.md 正常同步 trips/groups 结构并受敏感词门禁保�
   assert.match(syncedTravel, /countryCode:\s*FR/);
 
   // Idempotent dry-run skips both pages
-  const dry = run(true, { blockedTerms: terms });
+  const dry = await run(true, { blockedTerms: terms });
   assert.deepEqual(dry.errors, []);
   assert.ok(dry.events.every((e) => e.startsWith("跳过 ")));
 
@@ -255,7 +274,7 @@ test("pages/travel.md 正常同步 trips/groups 结构并受敏感词门禁保�
     "pages/travel.md",
     travelDoc.replace("世界地图足迹记录。", "包含 MockSecret 敏感词"),
   );
-  const blocked = run(false, { blockedTerms: terms });
+  const blocked = await run(false, { blockedTerms: terms });
   assert.equal(blocked.errors.length, 1);
   assert.ok(blocked.errors[0].includes("命中敏感屏蔽词"));
   assert.equal(
@@ -264,7 +283,7 @@ test("pages/travel.md 正常同步 trips/groups 结构并受敏感词门禁保�
   );
 });
 
-test("pages/travel.md 保留 periodLabel 字段（如 2017年前）并正常同步", (t) => {
+test("pages/travel.md 保留 periodLabel 字段（如 2017年前）并正常同步", async (t) => {
   const { write, run, dest } = fixture(t);
   const travelDoc = [
     "---",
@@ -285,7 +304,7 @@ test("pages/travel.md 保留 periodLabel 字段（如 2017年前）并正常同�
   ].join("\n");
 
   write("pages/travel.md", travelDoc);
-  const res = run(false);
+  const res = await run(false);
   assert.deepEqual(res.errors, []);
   const synced = fs.readFileSync(
     dest + "/src/content/pages/travel.md",
@@ -297,7 +316,7 @@ test("pages/travel.md 保留 periodLabel 字段（如 2017年前）并正常同�
   assert.match(synced, /哈尔滨/);
 });
 
-test("Frontmatter 媒体（图片/视频/音频）同步重写、陈旧清理与越界路径拦截", (t) => {
+test("Frontmatter 媒体（图片/视频/音频）同步重写、陈旧清理与越界路径拦截", async (t) => {
   const { write, dir, run, dest } = fixture(t);
   fs.writeFileSync(dir + "/secret.mp4", "private-video");
   write("assets/hero/cover.webp", "hero-webp-bytes");
@@ -353,7 +372,7 @@ test("Frontmatter 媒体（图片/视频/音频）同步重写、陈旧清理与
   );
 
   // 1. Initial sync rewrites all frontmatter media paths into /blog-assets/
-  const first = run(false);
+  const first = await run(false);
   assert.deepEqual(first.errors, []);
   const homeOut = fs.readFileSync(dest + "/src/content/pages/home.md", "utf8");
   const galleryOut = fs.readFileSync(
@@ -372,7 +391,7 @@ test("Frontmatter 媒体（图片/视频/音频）同步重写、陈旧清理与
   assert.equal(fs.readdirSync(dest + "/public/blog-assets").length, 5);
 
   // 2. Second run is idempotent and skips all files
-  const second = run(false);
+  const second = await run(false);
   assert.deepEqual(second.errors, []);
   assert.ok(second.events.every((e) => e.startsWith("跳过 ")));
 
@@ -391,7 +410,7 @@ test("Frontmatter 媒体（图片/视频/音频）同步重写、陈旧清理与
       "---",
     ].join("\n"),
   );
-  const pruned = run(false);
+  const pruned = await run(false);
   assert.deepEqual(pruned.errors, []);
   assert.equal(
     pruned.events.filter((e) => e.startsWith("删除 public/blog-assets/")).length,
@@ -413,14 +432,14 @@ test("Frontmatter 媒体（图片/视频/音频）同步重写、陈旧清理与
       "---",
     ].join("\n"),
   );
-  const escaped = run(false);
+  const escaped = await run(false);
   assert.equal(escaped.errors.length, 1);
   assert.match(escaped.errors[0], /附件越界或格式不支持/);
   // Previous valid synced files remain intact (fail-closed)
   assert.equal(fs.readdirSync(dest + "/public/blog-assets").length, 3);
 });
 
-test("超限大资源触发 fail-closed 体积门禁并保留上一次有效产物", (t) => {
+test("超限大资源触发 fail-closed 体积门禁并保留上一次有效产物", async (t) => {
   const { write, run, dest } = fixture(t);
   write("assets/works/ok-poster.webp", "small-poster");
   write(
@@ -438,7 +457,7 @@ test("超限大资源触发 fail-closed 体积门禁并保留上一次有效产�
   );
 
   // Seed one valid synced page + asset under a tight 128-byte cap
-  const ok = run(false, {
+  const ok = await run(false, {
     maxSyncedAssetBytes: 128,
     autoOptimizeVideoThresholdBytes: 64,
   });
@@ -461,7 +480,7 @@ test("超限大资源触发 fail-closed 体积门禁并保留上一次有效产�
       "---",
     ].join("\n"),
   );
-  const blockedImg = run(false, {
+  const blockedImg = await run(false, {
     maxSyncedAssetBytes: 128,
     autoOptimizeVideoThresholdBytes: 64,
   });
@@ -488,7 +507,7 @@ test("超限大资源触发 fail-closed 体积门禁并保留上一次有效产�
       "---",
     ].join("\n"),
   );
-  const blockedVid = run(false, {
+  const blockedVid = await run(false, {
     maxSyncedAssetBytes: 128,
     autoOptimizeVideoThresholdBytes: 64,
     optimizeVideo: (_src, tmpDst) => {
@@ -505,7 +524,7 @@ test("超限大资源触发 fail-closed 体积门禁并保留上一次有效产�
 
   // 3. Oversized MP4 whose optimizer succeeds <= maxSyncedAssetBytes is synced & cached on second run
   let optimizeCalls = 0;
-  const optOk = run(false, {
+  const optOk = await run(false, {
     maxSyncedAssetBytes: 128,
     autoOptimizeVideoThresholdBytes: 64,
     optimizeVideo: (_src, tmpDst) => {
@@ -517,7 +536,7 @@ test("超限大资源触发 fail-closed 体积门禁并保留上一次有效产�
   assert.equal(optimizeCalls, 1);
   assert.equal(fs.readdirSync(dest + "/public/blog-assets").length, 1);
 
-  const cachedRun = run(false, {
+  const cachedRun = await run(false, {
     maxSyncedAssetBytes: 128,
     autoOptimizeVideoThresholdBytes: 64,
     optimizeVideo: () => {
@@ -529,7 +548,7 @@ test("超限大资源触发 fail-closed 体积门禁并保留上一次有效产�
   assert.ok(cachedRun.events.some((e) => e.includes("已命中轻量化缓存")));
 });
 
-test("HEIC/HEIF 图片自动转换为脱敏 WebP、重写引用路径、支持缓存跳过与 dry-run 只读", (t) => {
+test("HEIC/HEIF 图片自动转换为脱敏 WebP、重写引用路径、支持缓存跳过与 dry-run 只读", async (t) => {
   const { write, run, dest } = fixture(t);
   write("assets/hero/photo.heic", "fake-heic-bytes-1");
   write("assets/gallery/shot.HEIC", "fake-heic-bytes-2");
@@ -565,14 +584,14 @@ test("HEIC/HEIF 图片自动转换为脱敏 WebP、重写引用路径、支持�
   };
 
   // 1. Dry-run never invokes converter or writes files
-  const dryRes = run(true, { convertHeic: mockConvert });
+  const dryRes = await run(true, { convertHeic: mockConvert });
   assert.deepEqual(dryRes.errors, []);
   assert.equal(convertCalls, 0);
   assert.ok(dryRes.events.some((e) => e.includes("需自动 HEIC→WebP 脱敏转换")));
   assert.deepEqual(fs.readdirSync(dest), []);
 
   // 2. Real sync converts both .heic / .HEIC into .webp and rewrites frontmatter paths
-  const first = run(false, { convertHeic: mockConvert });
+  const first = await run(false, { convertHeic: mockConvert });
   assert.deepEqual(first.errors, []);
   assert.equal(convertCalls, 2);
   const homeOut = fs.readFileSync(dest + "/src/content/pages/home.md", "utf8");
@@ -589,13 +608,13 @@ test("HEIC/HEIF 图片自动转换为脱敏 WebP、重写引用路径、支持�
   assert.ok(syncedFiles.every((f) => f.endsWith(".webp")));
 
   // 3. Second run hits WebP conversion cache without re-running converter
-  const second = run(false, { convertHeic: mockConvert });
+  const second = await run(false, { convertHeic: mockConvert });
   assert.deepEqual(second.errors, []);
   assert.equal(convertCalls, 2);
   assert.ok(second.events.some((e) => e.includes("已命中 WebP 转换缓存")));
 });
 
-test("含 EXIF/XMP 或超 500KB 的 WebP/JPEG 同步自动脱敏剥离元数据且不改源文件", (t) => {
+test("含 EXIF/XMP 或超 500KB 的 WebP/JPEG 同步自动脱敏剥离元数据且不改源文件", async (t) => {
   const { write, source, run, dest } = fixture(t);
 
   function buildMockWebp(chunks) {
@@ -670,7 +689,7 @@ test("含 EXIF/XMP 或超 500KB 的 WebP/JPEG 同步自动脱敏剥离元数据�
   };
 
   // 1. Dry-run detects all 3 needing sanitization without invoking converter or writing disk
-  const dryRes = run(true, { convertImage: mockSanitize });
+  const dryRes = await run(true, { convertImage: mockSanitize });
   assert.deepEqual(dryRes.errors, []);
   assert.equal(convertedSrcs.length, 0);
   assert.equal(
@@ -681,7 +700,7 @@ test("含 EXIF/XMP 或超 500KB 的 WebP/JPEG 同步自动脱敏剥离元数据�
   assert.deepEqual(fs.readdirSync(dest), []);
 
   // 2. Real sync sanitizes the 3 images (EXIF, XMP, >500KB), copies clean-small directly, preserves position
-  const first = run(false, { convertImage: mockSanitize });
+  const first = await run(false, { convertImage: mockSanitize });
   assert.deepEqual(first.errors, []);
   assert.equal(convertedSrcs.length, 3);
   assert.ok(convertedSrcs.every((p) => !p.endsWith("clean-small.webp")));
@@ -700,13 +719,13 @@ test("含 EXIF/XMP 或超 500KB 的 WebP/JPEG 同步自动脱敏剥离元数据�
   );
 
   // 3. Second run hits WebP cache and skips all files with 0 extra conversions
-  const second = run(false, { convertImage: mockSanitize });
+  const second = await run(false, { convertImage: mockSanitize });
   assert.deepEqual(second.errors, []);
   assert.equal(convertedSrcs.length, 3);
   assert.ok(second.events.every((e) => e.startsWith("跳过 ")));
 });
 
-test("pages/travel.md 同步 12 国心愿清单（含 status/region/无 year 与 AQ 南极）并保持幂等", (t) => {
+test("pages/travel.md 同步 12 国心愿清单（含 status/region/无 year 与 AQ 南极）并保持幂等", async (t) => {
   const { write, run, dest } = fixture(t);
   const travelDoc = [
     "---",
@@ -789,7 +808,7 @@ test("pages/travel.md 同步 12 国心愿清单（含 status/region/无 year 与
   ].join("\n");
 
   write("pages/travel.md", travelDoc);
-  const res = run(false);
+  const res = await run(false);
   assert.deepEqual(res.errors, []);
 
   const synced = fs.readFileSync(
@@ -820,12 +839,12 @@ test("pages/travel.md 同步 12 国心愿清单（含 status/region/无 year 与
   assert.equal((synced.match(/status:\s*"?wishlist"?/g) || []).length, 10);
 
   // Second run is 100% idempotent
-  const dry = run(true);
+  const dry = await run(true);
   assert.deepEqual(dry.errors, []);
   assert.ok(dry.events.every((e) => e.startsWith("跳过 ")));
 });
 
-test("pages/team.md 同步 6 机器人组织架构配置并受敏感词门禁保护", (t) => {
+test("pages/team.md 同步 6 机器人组织架构配置并受敏感词门禁保护", async (t) => {
   const { write, run, dest } = fixture(t);
   const terms = "MockSecretTeam";
   const teamDoc = [
@@ -881,7 +900,7 @@ test("pages/team.md 同步 6 机器人组织架构配置并受敏感词门禁保
   ].join("\n");
 
   write("pages/team.md", teamDoc);
-  const first = run(false, { blockedTerms: terms });
+  const first = await run(false, { blockedTerms: terms });
   assert.deepEqual(first.errors, []);
 
   const synced = fs.readFileSync(dest + "/src/content/pages/team.md", "utf8");
@@ -892,7 +911,7 @@ test("pages/team.md 同步 6 机器人组织架构配置并受敏感词门禁保
   assert.match(synced, /staleAfterMinutes:\s*30/);
 
   // Idempotent dry run
-  const dry = run(true, { blockedTerms: terms });
+  const dry = await run(true, { blockedTerms: terms });
   assert.deepEqual(dry.errors, []);
   assert.ok(dry.events.every((e) => e.startsWith("跳过 ")));
 
@@ -901,7 +920,7 @@ test("pages/team.md 同步 6 机器人组织架构配置并受敏感词门禁保
     "pages/team.md",
     teamDoc.replace("交互与视觉体验打磨", "泄露 MockSecretTeam 词"),
   );
-  const blocked = run(false, { blockedTerms: terms });
+  const blocked = await run(false, { blockedTerms: terms });
   assert.equal(blocked.errors.length, 1);
   assert.ok(blocked.errors[0].includes("命中敏感屏蔽词"));
   assert.equal(
@@ -910,7 +929,7 @@ test("pages/team.md 同步 6 机器人组织架构配置并受敏感词门禁保
   );
 });
 
-test("pages/team.md 同步含 recentItems 的脱敏近期事项列表并受敏感词门禁保护", (t) => {
+test("pages/team.md 同步含 recentItems 的脱敏近期事项列表并受敏感词门禁保护", async (t) => {
   const { write, run, dest } = fixture(t);
   const terms = "MockSecretItem";
   const teamWithItems = [
@@ -958,7 +977,7 @@ test("pages/team.md 同步含 recentItems 的脱敏近期事项列表并受敏�
   ].join("\n");
 
   write("pages/team.md", teamWithItems);
-  const res = run(false, { blockedTerms: terms });
+  const res = await run(false, { blockedTerms: terms });
   assert.deepEqual(res.errors, []);
 
   const synced = fs.readFileSync(dest + "/src/content/pages/team.md", "utf8");
@@ -969,7 +988,7 @@ test("pages/team.md 同步含 recentItems 的脱敏近期事项列表并受敏�
   assert.match(synced, /statusLabel:\s*"?审核中"?/);
 
   // Idempotent dry-run
-  const dry = run(true, { blockedTerms: terms });
+  const dry = await run(true, { blockedTerms: terms });
   assert.deepEqual(dry.errors, []);
   assert.ok(dry.events.every((e) => e.startsWith("跳过 ")));
 
@@ -978,7 +997,7 @@ test("pages/team.md 同步含 recentItems 的脱敏近期事项列表并受敏�
     "pages/team.md",
     teamWithItems.replace("独立域名与海内外访问加速", "含 MockSecretItem 的事项"),
   );
-  const blocked = run(false, { blockedTerms: terms });
+  const blocked = await run(false, { blockedTerms: terms });
   assert.equal(blocked.errors.length, 1);
   assert.ok(blocked.errors[0].includes("命中敏感屏蔽词"));
   assert.equal(
@@ -987,7 +1006,7 @@ test("pages/team.md 同步含 recentItems 的脱敏近期事项列表并受敏�
   );
 });
 
-test("pages/works.md 同步 projects（含 logo 压缩/缓存/dry-run 与危险协议拦截）与 upcoming", (t) => {
+test("pages/works.md 同步 projects（含 logo 压缩/缓存/dry-run 与危险协议拦截）与 upcoming", async (t) => {
   const { write, source, run, dest } = fixture(t);
   const rawLogoBytes = Buffer.from("fake-png-rgba-646x664-logo-bytes");
   write("assets/works/onepoint-icon.png", rawLogoBytes);
@@ -1033,14 +1052,14 @@ test("pages/works.md 同步 projects（含 logo 压缩/缓存/dry-run 与危险�
   };
 
   // 1. Dry-run never invokes logo converter or writes anything to disk
-  const dryRes = run(true, { convertLogo: mockConvertLogo });
+  const dryRes = await run(true, { convertLogo: mockConvertLogo });
   assert.deepEqual(dryRes.errors, []);
   assert.equal(logoCalls, 0);
   assert.ok(dryRes.events.some((e) => e.includes("需自动 Logo→128×128 WebP 压缩")));
   assert.deepEqual(fs.readdirSync(dest), []);
 
   // 2. Real sync compresses logo to .webp, rewrites projects[].logo, preserves upcoming & original source
-  const first = run(false, { convertLogo: mockConvertLogo });
+  const first = await run(false, { convertLogo: mockConvertLogo });
   assert.deepEqual(first.errors, []);
   assert.equal(logoCalls, 1);
 
@@ -1063,7 +1082,7 @@ test("pages/works.md 同步 projects（含 logo 压缩/缓存/dry-run 与危险�
   );
 
   // 3. Second run hits Logo WebP cache with 0 extra conversions
-  const second = run(false, { convertLogo: mockConvertLogo });
+  const second = await run(false, { convertLogo: mockConvertLogo });
   assert.deepEqual(second.errors, []);
   assert.equal(logoCalls, 1);
   assert.ok(second.events.some((e) => e.includes("已命中 Logo WebP 缓存")));
@@ -1079,7 +1098,7 @@ test("pages/works.md 同步 projects（含 logo 压缩/缓存/dry-run 与危险�
       "pages/works.md",
       validWorks.replace("https://github.com/onepointAI/onepoint", badUrl),
     );
-    const blocked = run(false, { convertLogo: mockConvertLogo });
+    const blocked = await run(false, { convertLogo: mockConvertLogo });
     assert.equal(blocked.errors.length, 1);
     assert.match(blocked.errors[0], /项目链接协议不安全/);
     assert.equal(
@@ -1087,4 +1106,858 @@ test("pages/works.md 同步 projects（含 logo 压缩/缓存/dry-run 与危险�
       syncedWorks,
     );
   }
+});
+
+function buildMockWebpBuffer(chunks) {
+  const parts = [];
+  for (const [fourcc, payload] of chunks) {
+    const body = Buffer.from(payload);
+    const header = Buffer.alloc(8);
+    header.write(fourcc, 0, 4, "ascii");
+    header.writeUInt32LE(body.length, 4);
+    parts.push(header, body);
+    if (body.length % 2 === 1) parts.push(Buffer.from([0]));
+  }
+  const content = Buffer.concat(parts);
+  const riff = Buffer.alloc(12);
+  riff.write("RIFF", 0, 4, "ascii");
+  riff.writeUInt32LE(content.length + 4, 4);
+  riff.write("WEBP", 8, 4, "ascii");
+  return Buffer.concat([riff, content]);
+}
+
+async function startMockS3Server(
+  t,
+  { failPut = false, failPutAfter = null } = {},
+) {
+  const store = new Map();
+  const requests = [];
+  let putCount = 0;
+  const server = http.createServer((req, res) => {
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      const body = Buffer.concat(chunks);
+      requests.push({
+        method: req.method,
+        url: req.url,
+        headers: { ...req.headers },
+        body,
+      });
+
+      if (req.method === "HEAD") {
+        const stored = store.get(req.url);
+        if (!stored) {
+          res.writeHead(404);
+          res.end();
+          return;
+        }
+        res.writeHead(200, {
+          "content-length": String(stored.body.length),
+          "content-type": stored.contentType,
+          "cache-control": stored.cacheControl,
+        });
+        res.end();
+        return;
+      }
+
+      if (req.method === "PUT") {
+        putCount += 1;
+        if (failPut || (failPutAfter !== null && putCount > failPutAfter)) {
+          res.writeHead(500, { "content-type": "application/xml" });
+          res.end("<Error><Code>InternalError</Code></Error>");
+          return;
+        }
+        store.set(req.url, {
+          body,
+          contentType: req.headers["content-type"] || "",
+          cacheControl: req.headers["cache-control"] || "",
+        });
+        res.writeHead(200, { etag: '"mock-etag"' });
+        res.end();
+        return;
+      }
+
+      res.writeHead(405);
+      res.end();
+    });
+  });
+
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(
+    () =>
+      new Promise((resolve) => {
+        server.close(() => resolve());
+      }),
+  );
+  const { port } = server.address();
+  return {
+    endpoint: `http://127.0.0.1:${port}`,
+    store,
+    requests,
+  };
+}
+
+test("s3-media SigV4 官方测试向量、HTTPS-only 公网域校验与虚拟主机/路径风格 URL", () => {
+  // 1. Disabled when bucket unset
+  assert.equal(resolveS3MediaConfig({}), null);
+  assert.equal(resolveS3MediaConfig({ MEDIA_S3_BUCKET: "" }), null);
+
+  // 2. Incomplete config fails with missing var names and never leaks secret
+  const fakeSecret = "SUPER_SECRET_NEVER_PRINT_999";
+  assert.throws(
+    () =>
+      resolveS3MediaConfig({
+        MEDIA_S3_BUCKET: "demo-bucket",
+        MEDIA_S3_SECRET_ACCESS_KEY: fakeSecret,
+      }),
+    (err) => {
+      assert.match(err.message, /MEDIA_PUBLIC_BASE_URL/);
+      assert.match(err.message, /MEDIA_S3_ENDPOINT/);
+      assert.match(err.message, /MEDIA_S3_REGION/);
+      assert.match(err.message, /MEDIA_S3_ACCESS_KEY_ID/);
+      assert.ok(!err.message.includes(fakeSecret));
+      return true;
+    },
+  );
+
+  // 3. MEDIA_PUBLIC_BASE_URL strictly requires https:// and rejects userinfo credentials
+  const validBase = {
+    MEDIA_S3_ENDPOINT: "https://cos.ap-hongkong.myqcloud.com",
+    MEDIA_S3_REGION: "ap-hongkong",
+    MEDIA_S3_BUCKET: "liziro-media-1250000000",
+    MEDIA_S3_ACCESS_KEY_ID: "AKID_DEMO",
+    MEDIA_S3_SECRET_ACCESS_KEY: "SECRET_DEMO",
+  };
+  for (const badPublicUrl of [
+    "http://media.liziro.com",
+    "javascript:alert(1)",
+    "data:text/html,hi",
+    "file:///etc/passwd",
+    "https://user:pass@media.liziro.com",
+    "https://tokenOnly@media.liziro.com",
+  ]) {
+    assert.throws(
+      () =>
+        resolveS3MediaConfig({
+          ...validBase,
+          MEDIA_PUBLIC_BASE_URL: badPublicUrl,
+        }),
+      (err) => {
+        assert.match(err.message, /MEDIA_PUBLIC_BASE_URL/);
+        assert.ok(!err.message.includes("pass"));
+        assert.ok(!err.message.includes("tokenOnly"));
+        return true;
+      },
+      `Should reject MEDIA_PUBLIC_BASE_URL=${badPublicUrl}`,
+    );
+  }
+  assert.throws(
+    () =>
+      resolveS3MediaConfig({
+        ...validBase,
+        MEDIA_PUBLIC_BASE_URL: "https://media.liziro.com",
+        MEDIA_S3_ENDPOINT: "https://ak:sk_leak@cos.ap-hongkong.myqcloud.com",
+      }),
+    (err) => {
+      assert.match(err.message, /MEDIA_S3_ENDPOINT/);
+      assert.ok(!err.message.includes("sk_leak"));
+      return true;
+    },
+  );
+
+  // 3b. Direct createS3MediaClient({...}) must NOT bypass HTTPS-only & non-credential URL validation
+  const directValidCfg = {
+    bucket: "liziro-media-1250000000",
+    endpoint: "https://cos.ap-hongkong.myqcloud.com",
+    region: "ap-hongkong",
+    accessKeyId: "AKID_DEMO",
+    secretAccessKey: "SECRET_DEMO",
+    publicBaseUrl: "https://media.liziro.com",
+  };
+  assert.doesNotThrow(() => createS3MediaClient(directValidCfg));
+  for (const badDirect of [
+    { ...directValidCfg, publicBaseUrl: "http://media.liziro.com" },
+    { ...directValidCfg, publicBaseUrl: "javascript:alert(1)" },
+    { ...directValidCfg, publicBaseUrl: "https://user:direct_pw@media.liziro.com" },
+    { ...directValidCfg, endpoint: "https://user:direct_ep@cos.ap-hongkong.myqcloud.com" },
+  ]) {
+    assert.throws(
+      () => createS3MediaClient(badDirect),
+      (err) => {
+        assert.match(err.message, /MEDIA_PUBLIC_BASE_URL|MEDIA_S3_ENDPOINT/);
+        assert.ok(!err.message.includes("direct_pw"));
+        assert.ok(!err.message.includes("direct_ep"));
+        return true;
+      },
+    );
+  }
+
+  // 4. URL construction across Tencent COS ap-hongkong virtual-hosted, already-bucketed, and path-style
+  const cosCfg = resolveS3MediaConfig({
+    ...validBase,
+    MEDIA_PUBLIC_BASE_URL: "https://media.liziro.com/",
+    MEDIA_S3_ENDPOINT: "https://cos.ap-hongkong.myqcloud.com/",
+  });
+  assert.equal(cosCfg.publicBaseUrl, "https://media.liziro.com");
+  assert.equal(
+    buildObjectUrl(cosCfg, "blog-assets/abc.webp").href,
+    "https://liziro-media-1250000000.cos.ap-hongkong.myqcloud.com/blog-assets/abc.webp",
+  );
+
+  const alreadyBucketedCfg = resolveS3MediaConfig({
+    ...validBase,
+    MEDIA_PUBLIC_BASE_URL: "https://media.liziro.com",
+    MEDIA_S3_ENDPOINT:
+      "https://liziro-media-1250000000.cos.ap-hongkong.myqcloud.com",
+  });
+  assert.equal(
+    buildObjectUrl(alreadyBucketedCfg, "blog-assets/abc.webp").href,
+    "https://liziro-media-1250000000.cos.ap-hongkong.myqcloud.com/blog-assets/abc.webp",
+  );
+
+  const pathStyleCfg = resolveS3MediaConfig({
+    ...validBase,
+    MEDIA_PUBLIC_BASE_URL: "https://media.liziro.com",
+    MEDIA_S3_ENDPOINT: "http://127.0.0.1:9000",
+    MEDIA_S3_REGION: "auto",
+    MEDIA_S3_BUCKET: "r2-bucket",
+    MEDIA_S3_FORCE_PATH_STYLE: "true",
+  });
+  assert.equal(
+    buildObjectUrl(pathStyleCfg, "blog-assets/clip.mp4").href,
+    "http://127.0.0.1:9000/r2-bucket/blog-assets/clip.mp4",
+  );
+
+  // 5. AWS Official SigV4 Test Vector #1: S3 GET Object
+  const awsGet = signS3Request({
+    method: "GET",
+    url: "https://examplebucket.s3.amazonaws.com/test.txt",
+    region: "us-east-1",
+    service: "s3",
+    accessKeyId: "AKIAIOSFODNN7EXAMPLE",
+    secretAccessKey: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+    headers: {
+      Range: "bytes=0-9",
+    },
+    now: new Date("2013-05-24T00:00:00.000Z"),
+  });
+  assert.equal(
+    awsGet.signature,
+    "f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41",
+  );
+  assert.equal(
+    awsGet.headers.authorization,
+    "AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request, SignedHeaders=host;range;x-amz-content-sha256;x-amz-date, Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41",
+  );
+
+  // 6. AWS Official SigV4 Test Vector #2: S3 PUT Object (special character '$' RFC3986 encoding)
+  const putBodyHash = createHash("sha256")
+    .update("Welcome to Amazon S3.", "utf8")
+    .digest("hex");
+  const awsPut = signS3Request({
+    method: "PUT",
+    url: "https://examplebucket.s3.amazonaws.com/test$file.text",
+    region: "us-east-1",
+    service: "s3",
+    accessKeyId: "AKIAIOSFODNN7EXAMPLE",
+    secretAccessKey: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+    headers: {
+      Date: "Fri, 24 May 2013 00:00:00 GMT",
+      "x-amz-storage-class": "REDUCED_REDUNDANCY",
+    },
+    payloadHash: putBodyHash,
+    now: new Date("2013-05-24T00:00:00.000Z"),
+  });
+  assert.equal(
+    awsPut.signature,
+    "98ad721746da40c64f1a55b78f14c238d841ea1380cd77a1b5971af0ece108bd",
+  );
+
+  assert.equal(contentTypeForPath("demo.mp4"), "video/mp4");
+  assert.equal(contentTypeForPath("shot.webp"), "image/webp");
+  assert.equal(DEFAULT_S3_MAX_SYNCED_ASSET_BYTES, 200 * 1024 * 1024);
+});
+
+test("extractSafeS3ErrorCode 严格 18 项白名单且超长 XML Code 统一归为 UnknownS3Error", () => {
+  assert.equal(KNOWN_S3_ERROR_CODES.size, 18);
+  for (const code of KNOWN_S3_ERROR_CODES) {
+    assert.equal(
+      extractSafeS3ErrorCode(`<Error><Code>${code}</Code></Error>`),
+      code,
+    );
+  }
+  assert.equal(
+    extractSafeS3ErrorCode("<Error><Code>CustomInternalLeak</Code></Error>"),
+    "UnknownS3Error",
+  );
+  // Overly long <Code> (>64 chars) must also normalize to UnknownS3Error (P2 fix)
+  const longCode = "A".repeat(120);
+  assert.equal(
+    extractSafeS3ErrorCode(`<Error><Code>${longCode}</Code></Error>`),
+    "UnknownS3Error",
+  );
+  assert.equal(extractSafeS3ErrorCode("<Error><Message>no code</Message></Error>"), "");
+  assert.equal(extractSafeS3ErrorCode(""), "");
+});
+
+test("S3/COS 端到端：全量媒体字段（含 projects[].logo 与 video/guitar/film）、脱敏转码、HEAD 缓存跳过与本地清理", async (t) => {
+  const { write, run, dest } = fixture(t);
+  const mockS3 = await startMockS3Server(t);
+
+  // Keep studio asset, favicon, and CNAME to verify S3 cleanup never touches them
+  fs.mkdirSync(dest + "/public/images/studio", { recursive: true });
+  fs.writeFileSync(dest + "/public/images/studio/keep.webp", "studio-keep");
+  fs.writeFileSync(dest + "/public/CNAME", "liziro.com\n");
+
+  const exifWebp = buildMockWebpBuffer([
+    ["VP8 ", "hero-raw"],
+    ["EXIF", "GPS-SECRET-COORDS"],
+  ]);
+  const cleanSanitizedWebp = buildMockWebpBuffer([
+    ["VP8 ", "sanitized-hero-0-exif"],
+  ]);
+  const rawLogoPng = Buffer.from("onepoint-rgba-logo-bytes");
+  const compressedLogoWebp = buildMockWebpBuffer([["VP8 ", "logo-128-webp"]]);
+  const rawBigVideo = Buffer.from("raw-unoptimized-master-mp4-".repeat(20));
+  const optimizedVideo = Buffer.from("faststart-720p-h264-mp4");
+  const largeFilmPosterPng = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    Buffer.alloc(520 * 1024, 0x42),
+  ]);
+  const rawBigFilmVideo = Buffer.from("raw-4k-ai-short-film-master-mp4-".repeat(20));
+
+  write("assets/hero/with-exif.webp", exifWebp);
+  write("assets/gallery/shot.heic", "fake-heic-gallery-bytes");
+  write("assets/works/onepoint-logo.png", rawLogoPng);
+  write("assets/works/guitar-poster.webp", "guitar-poster-bytes");
+  write("assets/works/guitar.mp4", rawBigVideo);
+  write("assets/works/that-strange-dream-cover.png", largeFilmPosterPng);
+  write("assets/works/that-strange-dream.mp4", rawBigFilmVideo);
+  write("assets/post/pic.png", "small-png-bytes");
+
+  write(
+    "pages/home.md",
+    [
+      "---",
+      "publish: true",
+      'title: "首页"',
+      "heroSlides:",
+      '  - image: "../assets/hero/with-exif.webp"',
+      '    caption: "01 / COS"',
+      "---",
+    ].join("\n"),
+  );
+  write(
+    "pages/gallery.md",
+    [
+      "---",
+      "publish: true",
+      'title: "画册"',
+      "photos:",
+      '  - image: "../assets/gallery/shot.heic"',
+      '    caption: "01 / NZ"',
+      "---",
+    ].join("\n"),
+  );
+  write(
+    "pages/works.md",
+    [
+      "---",
+      "publish: true",
+      'title: "作品"',
+      "projects:",
+      '  - id: "onepoint"',
+      '    title: "OnePoint"',
+      '    logo: "../assets/works/onepoint-logo.png"',
+      '    url: "https://github.com/onepointAI/onepoint"',
+      "items:",
+      '  - id: "that-strange-dream"',
+      '    category: "film"',
+      '    title: "那个奇怪的梦"',
+      '    year: "2026"',
+      '    meta: "2026 · AI 叙事短片"',
+      '    duration: "03:32"',
+      '    summary: "用 AI 影像重构的一段梦境片段。"',
+      '    poster: "../assets/works/that-strange-dream-cover.png"',
+      '    video: "../assets/works/that-strange-dream.mp4"',
+      '  - id: "ebon-coast"',
+      '    title: "Ebon Coast"',
+      '    category: "guitar"',
+      '    poster: "../assets/works/guitar-poster.webp"',
+      '    video: "../assets/works/guitar.mp4"',
+      "---",
+    ].join("\n"),
+  );
+  write(
+    "posts/hello.md",
+    ["---", "publish: true", 'title: "Hi"', "---", "![图](../assets/post/pic.png)"].join(
+      "\n",
+    ),
+  );
+
+  let convertCalls = 0;
+  const mockSanitize = (_src, dst) => {
+    convertCalls += 1;
+    fs.writeFileSync(dst, cleanSanitizedWebp);
+  };
+  let logoCalls = 0;
+  const mockConvertLogo = (_src, dst) => {
+    logoCalls += 1;
+    fs.writeFileSync(dst, compressedLogoWebp);
+  };
+  let videoOptCalls = 0;
+  const mockOptimizeVideo = (_src, dst) => {
+    videoOptCalls += 1;
+    fs.writeFileSync(dst, optimizedVideo);
+  };
+  const sharedOpts = {
+    convertImage: mockSanitize,
+    convertLogo: mockConvertLogo,
+    optimizeVideo: mockOptimizeVideo,
+    autoOptimizeVideoThresholdBytes: 100,
+  };
+
+  // Seed local mode first so public/blog-assets/ has pre-existing files to verify cleanup on switch
+  const localSeed = await run(false, sharedOpts);
+  assert.deepEqual(localSeed.errors, []);
+  assert.equal(fs.readdirSync(dest + "/public/blog-assets").length, 8);
+  assert.equal(convertCalls, 3);
+  assert.equal(logoCalls, 1);
+  assert.equal(videoOptCalls, 2);
+
+  const s3Config = {
+    MEDIA_PUBLIC_BASE_URL: "https://media.liziro.com",
+    MEDIA_S3_ENDPOINT: mockS3.endpoint,
+    MEDIA_S3_REGION: "ap-hongkong",
+    MEDIA_S3_BUCKET: "liziro-test-1250000000",
+    MEDIA_S3_PREFIX: "blog-assets",
+    MEDIA_S3_ACCESS_KEY_ID: "AKID_TEST_KEY",
+    MEDIA_S3_SECRET_ACCESS_KEY: "SECRET_TEST_KEY_SHOULD_NOT_LEAK",
+    MEDIA_S3_FORCE_PATH_STYLE: "true",
+  };
+
+  // 1. dry-run in S3 mode: ONLY HEAD, zero PUT, zero converters, zero local deletion
+  const dryRes = await run(true, { ...sharedOpts, s3: s3Config });
+  assert.deepEqual(dryRes.errors, []);
+  assert.equal(convertCalls, 3);
+  assert.equal(logoCalls, 1);
+  assert.equal(videoOptCalls, 2);
+  assert.equal(
+    mockS3.requests.filter((r) => r.method === "PUT").length,
+    0,
+  );
+  assert.equal(
+    mockS3.requests.filter((r) => r.method === "HEAD").length,
+    8,
+  );
+  assert.equal(fs.readdirSync(dest + "/public/blog-assets").length, 8);
+  assert.match(
+    fs.readFileSync(dest + "/src/content/pages/home.md", "utf8"),
+    /\/blog-assets\//,
+  );
+
+  // 2. First real S3 sync: HEAD(404) -> sanitize/convert/optimize in tmpdir -> PUT(200)
+  mockS3.requests.length = 0;
+  const firstS3 = await run(false, { ...sharedOpts, s3: s3Config });
+  assert.deepEqual(firstS3.errors, []);
+  assert.equal(convertCalls, 6);
+  assert.equal(logoCalls, 2);
+  assert.equal(videoOptCalls, 4);
+
+  const headReqs = mockS3.requests.filter((r) => r.method === "HEAD");
+  const putReqs = mockS3.requests.filter((r) => r.method === "PUT");
+  assert.equal(headReqs.length, 8);
+  assert.equal(putReqs.length, 8);
+
+  for (const req of [...headReqs, ...putReqs]) {
+    assert.match(
+      req.headers.authorization,
+      /^AWS4-HMAC-SHA256 Credential=AKID_TEST_KEY\/\d{8}\/ap-hongkong\/s3\/aws4_request, SignedHeaders=.*, Signature=[a-f0-9]{64}$/,
+    );
+    assert.match(req.headers["x-amz-date"], /^\d{8}T\d{6}Z$/);
+    const expectedHash = createHash("sha256").update(req.body).digest("hex");
+    assert.equal(req.headers["x-amz-content-sha256"], expectedHash);
+  }
+
+  for (const req of putReqs) {
+    assert.equal(req.headers["cache-control"], IMMUTABLE_CACHE_CONTROL);
+    if (req.url.endsWith(".webp")) {
+      assert.equal(req.headers["content-type"], "image/webp");
+      assert.ok(!req.body.includes(Buffer.from("EXIF")));
+      assert.ok(!req.body.includes(Buffer.from("GPS-SECRET-COORDS")));
+    } else if (req.url.endsWith(".mp4")) {
+      assert.equal(req.headers["content-type"], "video/mp4");
+      assert.ok(!req.body.equals(rawBigVideo));
+      assert.ok(!req.body.equals(rawBigFilmVideo));
+    } else if (req.url.endsWith(".png")) {
+      assert.equal(req.headers["content-type"], "image/png");
+    }
+  }
+  assert.ok(
+    putReqs.some((r) => r.body.equals(compressedLogoWebp)),
+    "Compressed 128x128 WebP logo must be uploaded via convertLogo",
+  );
+  assert.ok(
+    putReqs.some((r) => r.body.equals(optimizedVideo)),
+    "Faststart optimized video must be uploaded via optimizeVideo",
+  );
+
+  // Markdown paths across home / gallery / works (logo + film + guitar) / posts rewritten to https://media.liziro.com
+  const homeMd = fs.readFileSync(dest + "/src/content/pages/home.md", "utf8");
+  const galleryMd = fs.readFileSync(
+    dest + "/src/content/pages/gallery.md",
+    "utf8",
+  );
+  const worksMd = fs.readFileSync(dest + "/src/content/pages/works.md", "utf8");
+  const postMd = fs.readFileSync(dest + "/src/content/posts/hello.md", "utf8");
+  assert.match(
+    homeMd,
+    /image:\s*https:\/\/media\.liziro\.com\/blog-assets\/[a-f0-9]{20}\.webp/,
+  );
+  assert.match(
+    galleryMd,
+    /image:\s*https:\/\/media\.liziro\.com\/blog-assets\/[a-f0-9]{20}\.webp/,
+  );
+  assert.match(
+    worksMd,
+    /logo:\s*https:\/\/media\.liziro\.com\/blog-assets\/[a-f0-9]{20}\.webp/,
+  );
+  // Explicitly assert film item (that-strange-dream) poster (PNG->WebP) & video both rewritten to HTTPS COS URL
+  assert.match(
+    worksMd,
+    /id:\s*"?that-strange-dream"?[\s\S]*?category:\s*"?film"?[\s\S]*?poster:\s*https:\/\/media\.liziro\.com\/blog-assets\/[a-f0-9]{20}\.webp[\s\S]*?video:\s*https:\/\/media\.liziro\.com\/blog-assets\/[a-f0-9]{20}\.mp4/,
+  );
+  assert.ok(!worksMd.includes("that-strange-dream-cover.png"));
+  assert.equal(
+    (
+      worksMd.match(
+        /poster:\s*https:\/\/media\.liziro\.com\/blog-assets\/[a-f0-9]{20}\.webp/g,
+      ) || []
+    ).length,
+    2,
+  );
+  assert.equal(
+    (
+      worksMd.match(
+        /video:\s*https:\/\/media\.liziro\.com\/blog-assets\/[a-f0-9]{20}\.mp4/g,
+      ) || []
+    ).length,
+    2,
+  );
+  assert.match(
+    postMd,
+    /https:\/\/media\.liziro\.com\/blog-assets\/[a-f0-9]{20}\.png/,
+  );
+
+  // Local public/blog-assets/ automatically cleaned up; studio assets & CNAME untouched
+  assert.deepEqual(fs.readdirSync(dest + "/public/blog-assets"), []);
+  assert.equal(
+    fs.readFileSync(dest + "/public/images/studio/keep.webp", "utf8"),
+    "studio-keep",
+  );
+  assert.equal(fs.readFileSync(dest + "/public/CNAME", "utf8"), "liziro.com\n");
+
+  // 3. Second S3 sync: HEAD(200) skips ALL PUTs & conversions
+  mockS3.requests.length = 0;
+  const secondS3 = await run(false, { ...sharedOpts, s3: s3Config });
+  assert.deepEqual(secondS3.errors, []);
+  assert.equal(convertCalls, 6);
+  assert.equal(logoCalls, 2);
+  assert.equal(videoOptCalls, 4);
+  assert.equal(
+    mockS3.requests.filter((r) => r.method === "HEAD").length,
+    8,
+  );
+  assert.equal(
+    mockS3.requests.filter((r) => r.method === "PUT").length,
+    0,
+  );
+  assert.ok(secondS3.events.every((e) => e.startsWith("跳过")));
+});
+
+test("S3 部分上传失败或缺失配置时 fail-closed 回滚保留本地旧资产且日志零密钥泄露", async (t) => {
+  const { write, run, dest } = fixture(t);
+  write("assets/pic1.png", "local-img-1");
+  write("assets/pic2.png", "local-img-2");
+  write(
+    "posts/keep.md",
+    [
+      "---",
+      "publish: true",
+      'title: "Keep"',
+      "---",
+      "![图1](../assets/pic1.png)\n![图2](../assets/pic2.png)",
+    ].join("\n"),
+  );
+
+  const seed = await run(false);
+  assert.deepEqual(seed.errors, []);
+  const prevMd = fs.readFileSync(dest + "/src/content/posts/keep.md", "utf8");
+  const prevAssets = fs.readdirSync(dest + "/public/blog-assets").sort();
+  assert.equal(prevAssets.length, 2);
+
+  const secretKey = "TOP_SECRET_COS_KEY_DO_NOT_LOG";
+
+  // 1. Partial S3 config fails closed
+  const badCfgRes = await run(false, {
+    s3: {
+      MEDIA_S3_BUCKET: "partial-bucket",
+      MEDIA_S3_SECRET_ACCESS_KEY: secretKey,
+    },
+  });
+  assert.equal(badCfgRes.errors.length, 1);
+  assert.match(badCfgRes.errors[0], /S3 媒体上传配置不完整/);
+  assert.ok(!badCfgRes.errors.join("\n").includes(secretKey));
+  assert.equal(
+    fs.readFileSync(dest + "/src/content/posts/keep.md", "utf8"),
+    prevMd,
+  );
+  assert.deepEqual(
+    fs.readdirSync(dest + "/public/blog-assets").sort(),
+    prevAssets,
+  );
+
+  // 2. Partial upload failure (1st PUT succeeds, 2nd PUT returns 500) must fail-closed & keep ALL local files
+  const partialFailS3 = await startMockS3Server(t, { failPutAfter: 1 });
+  const failPutRes = await run(false, {
+    s3: {
+      MEDIA_PUBLIC_BASE_URL: "https://media.liziro.com",
+      MEDIA_S3_ENDPOINT: partialFailS3.endpoint,
+      MEDIA_S3_REGION: "ap-hongkong",
+      MEDIA_S3_BUCKET: "fail-bucket",
+      MEDIA_S3_ACCESS_KEY_ID: "AKID_FAIL_TEST",
+      MEDIA_S3_SECRET_ACCESS_KEY: secretKey,
+      MEDIA_S3_FORCE_PATH_STYLE: "true",
+    },
+  });
+  assert.equal(failPutRes.errors.length, 1);
+  assert.match(failPutRes.errors[0], /HTTP 500 InternalError/);
+  assert.ok(!failPutRes.errors.join("\n").includes(secretKey));
+  assert.ok(!failPutRes.errors.join("\n").includes("AKID_FAIL_TEST"));
+  assert.ok(!failPutRes.events.some((e) => e.startsWith("删除 ")));
+  assert.equal(
+    fs.readFileSync(dest + "/src/content/posts/keep.md", "utf8"),
+    prevMd,
+  );
+  assert.deepEqual(
+    fs.readdirSync(dest + "/public/blog-assets").sort(),
+    prevAssets,
+  );
+});
+
+test("S3 HEAD/PUT 遇 301/303/307 重定向严禁跟随并 fail-closed 保留本地旧资产", async (t) => {
+  const { write, run, dest } = fixture(t);
+  write("assets/pic.png", "local-img-bytes");
+  write(
+    "posts/keep.md",
+    ["---", "publish: true", 'title: "Keep"', "---", "![图](../assets/pic.png)"].join(
+      "\n",
+    ),
+  );
+
+  const seed = await run(false);
+  assert.deepEqual(seed.errors, []);
+  const prevMd = fs.readFileSync(dest + "/src/content/posts/keep.md", "utf8");
+  const prevAssets = fs.readdirSync(dest + "/public/blog-assets");
+  assert.equal(prevAssets.length, 1);
+
+  const requests = [];
+  let headStatus = 404;
+  let putStatus = 303;
+  const server = http.createServer((req, res) => {
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      requests.push({ method: req.method, url: req.url });
+      if (req.url === "/redirected-ok") {
+        res.writeHead(200, { "content-type": "text/plain" });
+        res.end("ok");
+        return;
+      }
+      if (req.method === "HEAD") {
+        if (headStatus >= 300 && headStatus < 400) {
+          res.writeHead(headStatus, { location: "/redirected-ok" });
+          res.end();
+          return;
+        }
+        res.writeHead(headStatus);
+        res.end();
+        return;
+      }
+      if (req.method === "PUT") {
+        res.writeHead(putStatus, { location: "/redirected-ok" });
+        res.end();
+        return;
+      }
+      res.writeHead(405);
+      res.end();
+    });
+  });
+
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(
+    () =>
+      new Promise((resolve) => {
+        server.close(() => resolve());
+      }),
+  );
+  const { port } = server.address();
+
+  const s3Cfg = {
+    MEDIA_PUBLIC_BASE_URL: "https://media.liziro.com",
+    MEDIA_S3_ENDPOINT: `http://127.0.0.1:${port}`,
+    MEDIA_S3_REGION: "ap-hongkong",
+    MEDIA_S3_BUCKET: "redirect-bucket",
+    MEDIA_S3_ACCESS_KEY_ID: "AKID_REDIRECT_TEST",
+    MEDIA_S3_SECRET_ACCESS_KEY: "SECRET_REDIRECT_TEST",
+    MEDIA_S3_FORCE_PATH_STYLE: "true",
+  };
+
+  // 1. PUT 303 -> /redirected-ok (GET 200) must NOT be followed
+  putStatus = 303;
+  const put303 = await run(false, { s3: s3Cfg });
+  assert.equal(put303.errors.length, 1);
+  assert.match(put303.errors[0], /HTTP 303/);
+  assert.match(put303.errors[0], /MEDIA_S3_ENDPOINT/);
+  assert.match(put303.errors[0], /MEDIA_S3_REGION/);
+  assert.ok(!requests.some((r) => r.url === "/redirected-ok"));
+  assert.ok(!put303.events.some((e) => e.startsWith("删除 ")));
+  assert.equal(fs.readFileSync(dest + "/src/content/posts/keep.md", "utf8"), prevMd);
+  assert.deepEqual(fs.readdirSync(dest + "/public/blog-assets"), prevAssets);
+
+  // 2. PUT 307 redirect must also fail closed without following
+  requests.length = 0;
+  putStatus = 307;
+  const put307 = await run(false, { s3: s3Cfg });
+  assert.equal(put307.errors.length, 1);
+  assert.match(put307.errors[0], /HTTP 307/);
+  assert.ok(!requests.some((r) => r.url === "/redirected-ok"));
+  assert.deepEqual(fs.readdirSync(dest + "/public/blog-assets"), prevAssets);
+
+  // 3. HEAD 301 redirect must also fail closed without following
+  requests.length = 0;
+  headStatus = 301;
+  const head301 = await run(false, { s3: s3Cfg });
+  assert.equal(head301.errors.length, 1);
+  assert.match(head301.errors[0], /HTTP 301/);
+  assert.match(head301.errors[0], /MEDIA_S3_ENDPOINT/);
+  assert.ok(!requests.some((r) => r.url === "/redirected-ok"));
+  assert.deepEqual(fs.readdirSync(dest + "/public/blog-assets"), prevAssets);
+});
+
+test("短密钥（<4字符）、Authorization 头、64-hex 签名与超长 XML Code 彻底脱敏", async (t) => {
+  const { write, run, dest } = fixture(t);
+  write("assets/pic.png", "cred-guard-img");
+  write(
+    "posts/keep.md",
+    ["---", "publish: true", 'title: "Keep"', "---", "![图](../assets/pic.png)"].join(
+      "\n",
+    ),
+  );
+
+  const seed = await run(false);
+  assert.deepEqual(seed.errors, []);
+  const prevAssets = fs.readdirSync(dest + "/public/blog-assets");
+
+  const shortAk = "k9";
+  const shortSk = "s7x";
+  const shortCredCfg = {
+    MEDIA_PUBLIC_BASE_URL: "https://media.liziro.com",
+    MEDIA_S3_ENDPOINT: "http://127.0.0.1:9",
+    MEDIA_S3_REGION: "ap-hongkong",
+    MEDIA_S3_BUCKET: "short-cred-bucket",
+    MEDIA_S3_ACCESS_KEY_ID: shortAk,
+    MEDIA_S3_SECRET_ACCESS_KEY: shortSk,
+    MEDIA_S3_FORCE_PATH_STYLE: "true",
+  };
+
+  // 1. Network error echoing short credentials + full Authorization header must be redacted
+  const netErrRes = await run(false, {
+    s3: shortCredCfg,
+    fetchImpl: async (_url, init) => {
+      if (init?.method === "HEAD") return new Response(null, { status: 404 });
+      throw new Error(
+        `socket error with key=${shortAk} secret=${shortSk} Authorization: ${init?.headers?.authorization}`,
+      );
+    },
+  });
+  assert.equal(netErrRes.errors.length, 1);
+  assert.match(netErrRes.errors[0], /NetworkError/);
+  const netErrText = [...netErrRes.errors, ...netErrRes.events].join("\n");
+  assert.ok(!netErrText.includes(shortAk));
+  assert.ok(!netErrText.includes(shortSk));
+  assert.ok(!netErrText.includes("AWS4-HMAC-SHA256"));
+  assert.deepEqual(fs.readdirSync(dest + "/public/blog-assets"), prevAssets);
+
+  // 2. HTTP 403 XML <Code> embedding short credential or overly long (>64 chars) code -> UnknownS3Error
+  const longBadCode = `BadKey_${shortAk}_${shortSk}_${"X".repeat(90)}`;
+  const httpErrRes = await run(false, {
+    s3: shortCredCfg,
+    fetchImpl: async (_url, init) => {
+      if (init?.method === "HEAD") return new Response(null, { status: 404 });
+      return new Response(
+        `<Error><Code>${longBadCode}</Code><Message>secret ${shortSk}</Message></Error>`,
+        { status: 403, headers: { "content-type": "application/xml" } },
+      );
+    },
+  });
+  assert.equal(httpErrRes.errors.length, 1);
+  assert.match(httpErrRes.errors[0], /HTTP 403 UnknownS3Error/);
+  const httpErrText = [...httpErrRes.errors, ...httpErrRes.events].join("\n");
+  assert.ok(!httpErrText.includes(shortAk));
+  assert.ok(!httpErrText.includes(shortSk));
+  assert.ok(!httpErrText.includes("BadKey_"));
+  assert.deepEqual(fs.readdirSync(dest + "/public/blog-assets"), prevAssets);
+
+  // 3. 403 XML <Code> and network error echoing current 64-hex SigV4 signature -> 0 echo
+  const sigCfg = {
+    MEDIA_PUBLIC_BASE_URL: "https://media.liziro.com",
+    MEDIA_S3_ENDPOINT: "http://127.0.0.1:9",
+    MEDIA_S3_REGION: "ap-hongkong",
+    MEDIA_S3_BUCKET: "sig-echo-bucket",
+    MEDIA_S3_ACCESS_KEY_ID: "AKID_SIG_TEST",
+    MEDIA_S3_SECRET_ACCESS_KEY: "SECRET_SIG_TEST",
+    MEDIA_S3_FORCE_PATH_STYLE: "true",
+  };
+
+  let echoedSig1 = "";
+  const xmlSigRes = await run(false, {
+    s3: sigCfg,
+    fetchImpl: async (_url, init) => {
+      if (init?.method === "HEAD") return new Response(null, { status: 404 });
+      const m = /Signature=([a-f0-9]{64})/i.exec(
+        init?.headers?.authorization || "",
+      );
+      assert.ok(m, "PUT request must carry 64-hex SigV4 signature");
+      echoedSig1 = m[1];
+      return new Response(
+        `<Error><Code>${echoedSig1}</Code><Message>bad sig</Message></Error>`,
+        { status: 403, headers: { "content-type": "application/xml" } },
+      );
+    },
+  });
+  assert.equal(xmlSigRes.errors.length, 1);
+  assert.match(xmlSigRes.errors[0], /HTTP 403 UnknownS3Error/);
+  assert.ok(![...xmlSigRes.errors, ...xmlSigRes.events].join("\n").includes(echoedSig1));
+
+  let echoedSig2 = "";
+  const netSigRes = await run(false, {
+    s3: sigCfg,
+    fetchImpl: async (_url, init) => {
+      if (init?.method === "HEAD") return new Response(null, { status: 404 });
+      const m = /Signature=([a-f0-9]{64})/i.exec(
+        init?.headers?.authorization || "",
+      );
+      assert.ok(m, "PUT request must carry 64-hex SigV4 signature");
+      echoedSig2 = m[1];
+      throw new Error(`custom proxy failure signature: ${echoedSig2}`);
+    },
+  });
+  assert.equal(netSigRes.errors.length, 1);
+  assert.match(netSigRes.errors[0], /NetworkError/);
+  const netOut = [...netSigRes.errors, ...netSigRes.events].join("\n");
+  assert.ok(!netOut.includes(echoedSig2));
+  assert.ok(!netOut.includes("custom proxy failure"));
+  assert.deepEqual(fs.readdirSync(dest + "/public/blog-assets"), prevAssets);
 });

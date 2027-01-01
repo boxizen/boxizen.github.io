@@ -32,7 +32,8 @@ function fixture(t) {
     source,
     dest,
     write,
-    run: (dry = false, opts = {}) => sync({ source, dest, dry, ...opts }),
+    run: (dry = false, opts = {}) =>
+      sync({ source, dest, dry, s3: null, ...opts }),
   };
 }
 
@@ -285,7 +286,7 @@ test("v2.9.5 灯箱分组严格隔离：单视频禁翻页且绝不跨 film/guit
   assert.equal(legacyOpen.item.id, "slow-dancing");
 });
 
-test("v2.9.5 Obsidian 同步：支持 film/guitar 新字段、超大 PNG 自动转脱敏 WebP 并 fail-closed 拦截注入", (t) => {
+test("v2.9.5 Obsidian 同步：支持 film/guitar 新字段、超大 PNG 自动转脱敏 WebP 并 fail-closed 拦截注入", async (t) => {
   const { write, run, dest } = fixture(t);
   // Large PNG (> 500 KB) triggers automatic WebP conversion
   const largePng = Buffer.concat([
@@ -330,7 +331,7 @@ test("v2.9.5 Obsidian 同步：支持 film/guitar 新字段、超大 PNG 自动�
     fs.writeFileSync(dst, Buffer.from("RIFF0000WEBP-clean-0-exif"));
   };
 
-  const first = run(false, { convertImage: mockConvertImage });
+  const first = await run(false, { convertImage: mockConvertImage });
   assert.deepEqual(first.errors, []);
   assert.equal(imgConvertCount, 1);
 
@@ -342,7 +343,7 @@ test("v2.9.5 Obsidian 同步：支持 film/guitar 新字段、超大 PNG 自动�
   assert.ok(!synced.includes("that-strange-dream-cover.png"));
 
   // Idempotent second run skips everything
-  const second = run(true, { convertImage: mockConvertImage });
+  const second = await run(true, { convertImage: mockConvertImage });
   assert.deepEqual(second.errors, []);
   assert.ok(second.events.every((e) => e.startsWith("跳过 ")));
   assert.equal(imgConvertCount, 1);
@@ -355,7 +356,7 @@ test("v2.9.5 Obsidian 同步：支持 film/guitar 新字段、超大 PNG 自动�
       "<script>alert(1)</script>",
     ),
   );
-  const badRes = run(false, { convertImage: mockConvertImage });
+  const badRes = await run(false, { convertImage: mockConvertImage });
   assert.equal(badRes.errors.length, 1);
   assert.match(badRes.errors[0], /summary 超长或包含不安全内容/);
   assert.equal(

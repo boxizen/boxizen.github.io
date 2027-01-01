@@ -102,6 +102,7 @@ const renderedStack =
   description={item?.data.summary || `${sectionTitle} · Boxi`}
   current={navCurrent}
   ogType={item ? "article" : "website"}
+  extraMediaUrls={item?.data.cover ? [item.data.cover] : []}
 >
   {
     item && DetailContent ? (

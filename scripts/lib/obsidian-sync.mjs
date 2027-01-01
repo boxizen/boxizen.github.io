@@ -6,6 +6,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { parse, stringify } from "yaml";
 import { validateWorkItem } from "../../src/lib/works-logic.mjs";
+import { createS3MediaClient, resolveS3MediaConfig } from "./s3-media.mjs";
 
 const groups = ["pages", "posts", "trips", "projects", "takes"];
 const hidden = (name) => /^[._]/.test(name);
@@ -26,6 +27,7 @@ const IMAGE_OUTPUT_SOFT_CAP_BYTES = 460 * 1024;
 const LOGO_OUTPUT_SOFT_CAP_BYTES = 10 * 1024;
 export const DEFAULT_AUTO_OPTIMIZE_VIDEO_THRESHOLD_BYTES = 38 * 1024 * 1024;
 export const DEFAULT_MAX_SYNCED_ASSET_BYTES = 48 * 1024 * 1024;
+export const DEFAULT_S3_MAX_SYNCED_ASSET_BYTES = 200 * 1024 * 1024;
 const DEFAULT_VIDEO_OPTIMIZE_TARGET_CAP_BYTES = 45 * 1024 * 1024;
 const OPTIMIZE_VIDEO_SWIFT = fileURLToPath(
   new URL("./optimize-video.swift", import.meta.url),
@@ -460,21 +462,41 @@ function runLogoToWebpConverter(srcPath, dstPath) {
   }
 }
 
-export function sync({
+export async function sync({
   source,
   dest,
   dry = false,
   blockedTerms,
   autoOptimizeImageThresholdBytes = DEFAULT_AUTO_OPTIMIZE_IMAGE_THRESHOLD_BYTES,
   autoOptimizeVideoThresholdBytes = DEFAULT_AUTO_OPTIMIZE_VIDEO_THRESHOLD_BYTES,
-  maxSyncedAssetBytes = DEFAULT_MAX_SYNCED_ASSET_BYTES,
+  maxSyncedAssetBytes,
   optimizeVideo = runVideoOptimizer,
   convertHeic = runHeicToWebpConverter,
   convertImage,
   convertLogo = runLogoToWebpConverter,
+  s3,
+  fetchImpl,
 }) {
   const imageConverter = convertImage ?? convertHeic;
   const logoConverter = convertLogo ?? runLogoToWebpConverter;
+  let s3Client = null;
+  try {
+    const rawS3 = s3 === undefined ? process.env : s3;
+    const s3Config = resolveS3MediaConfig(rawS3);
+    if (s3Config) {
+      s3Client = createS3MediaClient(s3Config, fetchImpl ? { fetchImpl } : {});
+    }
+  } catch (e) {
+    return {
+      errors: ["s3-config " + e.message],
+      events: ["检测到错误，已暂停清理旧文章及附件"],
+    };
+  }
+  const effectiveMaxSyncedAssetBytes =
+    maxSyncedAssetBytes ??
+    (s3Client
+      ? DEFAULT_S3_MAX_SYNCED_ASSET_BYTES
+      : DEFAULT_MAX_SYNCED_ASSET_BYTES);
   if (fs.lstatSync(source).isSymbolicLink()) throw Error("源根不能是符号链接");
   const root = fs.realpathSync(source),
     out = fs.realpathSync(dest);
@@ -487,6 +509,7 @@ export function sync({
     events = [],
     errors = [],
     desired = new Map(),
+    desiredS3 = new Map(),
     index = new Map();
   const mediaHashCache = new Map();
   const fail = (key, e) => errors.push(key + " " + e.message);
@@ -507,6 +530,7 @@ export function sync({
           const { data } = note;
           check(JSON.stringify(data) + "\n" + note.body, terms);
           const assets = new Map();
+          const s3Assets = new Map();
 
           function resolveMedia(ref, opts = {}) {
             const rel = assetPath(ref, key),
@@ -535,10 +559,10 @@ export function sync({
             if (
               !needsVideoOptimize &&
               !needsImageConvert &&
-              stat.size > maxSyncedAssetBytes
+              stat.size > effectiveMaxSyncedAssetBytes
             ) {
               throw Error(
-                `附件超过体积上限（${formatMiB(stat.size)} > ${formatMiB(maxSyncedAssetBytes)}）：${rel}`,
+                `附件超过体积上限（${formatMiB(stat.size)} > ${formatMiB(effectiveMaxSyncedAssetBytes)}）：${rel}`,
               );
             }
             const presetSalt = needsLogoConvert
@@ -561,7 +585,26 @@ export function sync({
               mediaHashCache.set(cacheKey, digest);
             }
             const outExt = needsImageConvert ? ".webp" : ext;
-            const url = "/blog-assets/" + digest + outExt;
+            const filename = digest + outExt;
+            if (s3Client) {
+              const objectKey = s3Client.config.prefix
+                ? `${s3Client.config.prefix}/${filename}`
+                : filename;
+              const publicUrl = s3Client.getPublicUrl(objectKey);
+              s3Assets.set(objectKey, {
+                kind: "s3-media",
+                objectKey,
+                rel,
+                srcPath: realFile,
+                size: stat.size,
+                isHeic,
+                needsLogoConvert,
+                needsImageConvert,
+                needsVideoOptimize,
+              });
+              return publicUrl;
+            }
+            const url = "/blog-assets/" + filename;
             assets.set("public" + url, {
               kind: "media",
               rel,
@@ -597,7 +640,7 @@ export function sync({
               for (const alias of [name, slug, data.title, key.slice(0, -3)])
                 index.set(alias, slug);
           }
-          notes.push({ key, data, body, assets });
+          notes.push({ key, data, body, assets, s3Assets });
         } catch (e) {
           fail(key, e);
         }
@@ -605,12 +648,13 @@ export function sync({
       fail,
     );
 
-  for (const { key, data, body, assets } of notes) {
+  for (const { key, data, body, assets, s3Assets } of notes) {
     try {
       const text = "---\n" + stringify(data) + "---\n" + links(body, index);
       check(text, terms);
       desired.set("src/content/" + key, Buffer.from(text));
       for (const [k, v] of assets) desired.set(k, v);
+      for (const [k, v] of s3Assets) desiredS3.set(k, v);
     } catch (e) {
       fail(key, e);
     }
@@ -641,7 +685,7 @@ export function sync({
   const changes = [];
   const videoCapBytes = Math.min(
     DEFAULT_VIDEO_OPTIMIZE_TARGET_CAP_BYTES,
-    maxSyncedAssetBytes,
+    effectiveMaxSyncedAssetBytes,
   );
   for (const [key, value] of desired) {
     const file = inside(out, key),
@@ -657,7 +701,7 @@ export function sync({
       if (value.needsImageConvert) {
         if (exists) {
           const dstStat = fs.statSync(file);
-          if (dstStat.size > 0 && dstStat.size <= maxSyncedAssetBytes) {
+          if (dstStat.size > 0 && dstStat.size <= effectiveMaxSyncedAssetBytes) {
             events.push(
               "跳过 " +
                 key +
@@ -696,7 +740,7 @@ export function sync({
       } else if (value.needsVideoOptimize) {
         if (exists) {
           const dstStat = fs.statSync(file);
-          if (dstStat.size > 0 && dstStat.size <= maxSyncedAssetBytes) {
+          if (dstStat.size > 0 && dstStat.size <= effectiveMaxSyncedAssetBytes) {
             events.push("跳过 " + key + "（已命中轻量化缓存）");
             continue;
           }
@@ -752,9 +796,9 @@ export function sync({
             imageConverter(change.value.srcPath, tmp);
           }
           const outStat = fs.statSync(tmp);
-          if (outStat.size <= 0 || outStat.size > maxSyncedAssetBytes) {
+          if (outStat.size <= 0 || outStat.size > effectiveMaxSyncedAssetBytes) {
             throw Error(
-              `转换后体积超限（${formatMiB(outStat.size)} > ${formatMiB(maxSyncedAssetBytes)}）`,
+              `转换后体积超限（${formatMiB(outStat.size)} > ${formatMiB(effectiveMaxSyncedAssetBytes)}）`,
             );
           }
           change.stagedTmp = tmp;
@@ -787,9 +831,9 @@ export function sync({
         if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
         optimizeVideo(change.value.srcPath, tmp, videoCapBytes);
         const outStat = fs.statSync(tmp);
-        if (outStat.size <= 0 || outStat.size > maxSyncedAssetBytes) {
+        if (outStat.size <= 0 || outStat.size > effectiveMaxSyncedAssetBytes) {
           throw Error(
-            `转码后体积超限（${formatMiB(outStat.size)} > ${formatMiB(maxSyncedAssetBytes)}）`,
+            `转码后体积超限（${formatMiB(outStat.size)} > ${formatMiB(effectiveMaxSyncedAssetBytes)}）`,
           );
         }
         change.stagedTmp = tmp;
@@ -801,6 +845,110 @@ export function sync({
           } catch {}
         }
         fail(change.key, Error("视频轻量化失败：" + e.message));
+      }
+    }
+  }
+
+  // S3/COS optional media upload phase: HEAD-check first, sanitize/optimize in OS temp dir, PUT only on cache miss.
+  if (s3Client && errors.length === 0) {
+    for (const [objectKey, item] of desiredS3) {
+      let head;
+      try {
+        head = await s3Client.headObject(objectKey);
+      } catch (e) {
+        fail(objectKey, e);
+        continue;
+      }
+
+      if (item.needsImageConvert || item.needsVideoOptimize) {
+        if (
+          head.exists &&
+          head.contentLength !== null &&
+          head.contentLength > 0 &&
+          head.contentLength <= effectiveMaxSyncedAssetBytes
+        ) {
+          const cacheLabel = item.needsLogoConvert
+            ? "已命中远端 Logo WebP 缓存"
+            : item.needsImageConvert
+              ? "已命中远端 WebP 脱敏缓存"
+              : "已命中远端轻量化缓存";
+          events.push(`跳过 S3 ${objectKey}（${cacheLabel}）`);
+          continue;
+        }
+      } else if (head.exists && head.contentLength === item.size) {
+        events.push(`跳过 S3 ${objectKey}（远端已存在且大小一致）`);
+        continue;
+      }
+
+      const actionLabel = item.needsLogoConvert
+        ? "Logo→128×128 WebP 压缩并上传"
+        : item.needsImageConvert
+          ? item.isHeic
+            ? "HEIC→WebP 脱敏转换并上传"
+            : "图片→WebP 脱敏轻量化并上传"
+          : item.needsVideoOptimize
+            ? "Web 轻量化转码并上传"
+            : "直传对象存储";
+
+      if (dry) {
+        events.push(
+          `${head.exists ? "更新 " : "新增 "}S3 ${objectKey}（需${actionLabel}，源 ${formatMiB(item.size)}）`,
+        );
+        continue;
+      }
+
+      if (item.needsImageConvert || item.needsVideoOptimize) {
+        const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "boxi-s3-"));
+        const tmpFile = path.join(
+          workDir,
+          item.needsImageConvert ? "sanitized.webp" : "optimized.mp4",
+        );
+        try {
+          if (item.needsLogoConvert) {
+            try {
+              logoConverter(item.srcPath, tmpFile);
+            } catch (e) {
+              throw Error("Logo 转 WebP 失败：" + e.message);
+            }
+          } else if (item.needsImageConvert) {
+            try {
+              imageConverter(item.srcPath, tmpFile);
+            } catch (e) {
+              throw Error(
+                (item.isHeic ? "HEIC" : "图片") + " 转 WebP 失败：" + e.message,
+              );
+            }
+          } else {
+            try {
+              optimizeVideo(item.srcPath, tmpFile, videoCapBytes);
+            } catch (e) {
+              throw Error("视频轻量化失败：" + e.message);
+            }
+          }
+          const outStat = fs.statSync(tmpFile);
+          if (outStat.size <= 0 || outStat.size > effectiveMaxSyncedAssetBytes) {
+            throw Error(
+              `${item.needsImageConvert ? "转换" : "转码"}后体积超限（${formatMiB(outStat.size)} > ${formatMiB(effectiveMaxSyncedAssetBytes)}）`,
+            );
+          }
+          await s3Client.putObjectFile(objectKey, tmpFile);
+          events.push(
+            `${head.exists ? "更新 " : "新增 "}S3 ${objectKey}（${actionLabel}，${formatMiB(outStat.size)}）`,
+          );
+        } catch (e) {
+          fail(objectKey, e);
+        } finally {
+          fs.rmSync(workDir, { recursive: true, force: true });
+        }
+      } else {
+        try {
+          await s3Client.putObjectFile(objectKey, item.srcPath);
+          events.push(
+            `${head.exists ? "更新 " : "新增 "}S3 ${objectKey}（${actionLabel}，${formatMiB(item.size)}）`,
+          );
+        } catch (e) {
+          fail(objectKey, e);
+        }
       }
     }
   }

@@ -11,6 +11,10 @@ import Footer from "../components/Footer.astro";
 import CommandPalette from "../components/CommandPalette.astro";
 import { SITE } from "../config/site";
 import { buildCommandIndex } from "../lib/command-index";
+import {
+  collectPageMediaUrls,
+  resolveMediaPreconnectOrigins,
+} from "../lib/media-preconnect.mjs";
 
 export interface Props {
   title?: string;
@@ -20,6 +24,7 @@ export interface Props {
   hasWorks?: boolean;
   ogType?: "website" | "article";
   noindex?: boolean;
+  extraMediaUrls?: string[];
 }
 
 const {
@@ -30,15 +35,41 @@ const {
   hasWorks = true,
   ogType = "website",
   noindex = false,
+  extraMediaUrls = [],
 } = Astro.props;
 
 const siteBase = Astro.site ?? new URL(SITE.url);
 const canonicalUrl = new URL(Astro.url.pathname, siteBase).href;
 
-const about = await getEntry("pages", "about");
+const [about, homePage, galleryPage, worksPage] = await Promise.all([
+  getEntry("pages", "about"),
+  getEntry("pages", "home"),
+  getEntry("pages", "gallery"),
+  getEntry("pages", "works"),
+]);
 const socials = about?.data.socials ?? [];
 const signoff = about?.data.signoff ?? "欢迎来信交流";
 const commandIndex = await buildCommandIndex();
+
+const publishedData = <T extends { publish?: boolean; draft?: boolean }>(
+  entry: { data: T } | undefined,
+): T | undefined =>
+  entry?.data.publish && !entry.data.draft ? entry.data : undefined;
+
+const envMediaBaseUrl =
+  process.env.MEDIA_PUBLIC_BASE_URL ||
+  (import.meta.env as Record<string, string | undefined>).MEDIA_PUBLIC_BASE_URL;
+
+const mediaPreconnectOrigins = resolveMediaPreconnectOrigins({
+  siteUrl: siteBase,
+  mediaBaseUrl: envMediaBaseUrl,
+  mediaUrls: collectPageMediaUrls({
+    home: publishedData(homePage),
+    gallery: publishedData(galleryPage),
+    works: publishedData(worksPage),
+    extraUrls: extraMediaUrls,
+  }),
+});
 ---
 
 <!doctype html>
@@ -54,6 +85,11 @@ const commandIndex = await buildCommandIndex();
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     {!noindex && <meta property="og:url" content={canonicalUrl} />}
+    {
+      mediaPreconnectOrigins.map((origin) => (
+        <link rel="preconnect" href={origin} crossorigin />
+      ))
+    }
     <link rel="icon" href="/favicon.ico" sizes="32x32" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" sizes="any" />
     <title>{title}</title>

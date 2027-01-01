@@ -29,12 +29,14 @@ if (!source?.trim() || source.startsWith("--")) {
 }
 const blockedTerms =
   process.env.OBSIDIAN_BLOCKED_TERMS ?? localEnv.OBSIDIAN_BLOCKED_TERMS;
+const mergedEnv = { ...localEnv, ...process.env };
 const dry = process.argv.includes("--dry-run");
-const { errors, events } = sync({
+const { errors, events } = await sync({
   source,
   dest: fileURLToPath(new URL("../", import.meta.url)),
   dry,
   blockedTerms,
+  s3: mergedEnv,
 });
 events.forEach((e) => console.log(e));
 errors.forEach((e) => console.error("拦截", e));
