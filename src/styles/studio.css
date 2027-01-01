@@ -50,6 +50,9 @@
   --map-accent: #e89d1f;
   --map-accent-text: #9a5f06;
   --c-fp-muted: #64635e;
+  --c-wg-gold-text: #8c5700;
+  --c-wg-desc: #52504a;
+  --c-wg-rule: #ccc7bc;
   --map-c-cn: #8e9e7d;
   --map-c-jp: #4d6b5d;
   --map-c-kr: #728a84;
@@ -106,6 +109,9 @@ html.is-dark {
   --map-accent: #e89d1f;
   --map-accent-text: #e89d1f;
   --c-fp-muted: #909098;
+  --c-wg-gold-text: #f0b042;
+  --c-wg-desc: #a6a59e;
+  --c-wg-rule: #393943;
   --map-c-cn: #7f916d;
   --map-c-jp: #608271;
   --map-c-kr: #829d96;
@@ -3128,22 +3134,56 @@ html.is-dark .plate:focus-visible .plate-img-wrap::after {
   min-width: 0;
 }
 
-/* Open 3-Section Works Grouping Eyebrows */
-.wg-group-eyebrow {
-  font-size: 11.5px;
-  font-weight: 500;
-  letter-spacing: 0.08em;
-  color: var(--c-fp-muted);
-  line-height: 1.4;
-  margin-bottom: 10px;
+/* Option 01: Numbered Swiss Editorial Chapter Header + Full-Width Hairline + Mono Tag */
+.wg-ch-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
 }
-.wg-group-eyebrow-video {
-  margin-bottom: 14px;
+.wg-ch-num {
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--c-wg-gold-text);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+.wg-ch-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.35;
+  color: var(--c-ink);
+  flex-shrink: 0;
+}
+.wg-ch-cnt {
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 11px;
+  color: var(--c-fp-muted);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+.wg-ch-rule {
+  flex: 1;
+  height: 1px;
+  min-width: 16px;
+  background: var(--c-wg-rule);
+  opacity: 0.72;
+}
+.wg-ch-tag {
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  color: var(--c-fp-muted);
+  flex-shrink: 0;
 }
 
-/* Section 1: Open-Source Projects (Frameless Swiss Index Rows, Pure GPU Motion) */
+/* Chapter 01: Open-Source Projects (Frameless Swiss Index Rows, Pure GPU Motion) */
 .wg-proj-list {
-  border-top: 1px solid var(--c-line);
+  min-width: 0;
 }
 .v7-root a.wg-proj-row,
 .wg-proj-row {
@@ -3155,10 +3195,15 @@ html.is-dark .plate:focus-visible .plate-img-wrap::after {
     "logo desc link";
   gap: 4px 16px;
   align-items: center;
-  padding: 16px 0;
+  padding: 10px 0 12px;
   border-bottom: 1px solid var(--c-line);
   color: inherit;
   text-decoration: none;
+}
+.v7-root a.wg-proj-row:last-child,
+.wg-proj-row:last-child {
+  border-bottom: 0;
+  padding-bottom: 4px;
 }
 .wg-proj-row::before {
   content: "";
@@ -3242,7 +3287,7 @@ html.is-dark .wg-proj-logo {
   align-self: start;
   font-size: 13px;
   line-height: 1.5;
-  color: var(--c-muted);
+  color: var(--c-wg-desc);
   min-width: 0;
   transition: transform 0.24s var(--ease-studio);
   will-change: transform;
@@ -3294,73 +3339,120 @@ html.is-dark .wg-proj-logo {
   transform: translate(2px, -2px);
 }
 
-/* Section 2: Upcoming Directions (Minimalist Frameless Catalog Rows; reuses Projects bottom hairline when adjacent -> zero double borders) */
-.wg-upcoming.is-after-projects {
-  margin-top: 20px;
+/* Chapter Spacing (Zero Double Borders; Chapter Header Rule Provides Clean Separation) */
+.wg-section-film.is-subsequent,
+.wg-section-video.is-subsequent {
+  margin-top: 34px;
 }
-.wg-upcoming-eyebrow {
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.08em;
-  color: var(--c-fp-muted);
-  line-height: 1.4;
-  margin-bottom: 6px;
-}
-.wg-up-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.wg-up-row {
+
+/* Chapter 02: AI Film Z-Pattern Stage (Left 16:9 Cinema Frame + Right Editorial Notes) */
+.wg-film-stage {
   display: grid;
-  grid-template-columns: minmax(96px, auto) minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 4px 14px;
-  padding: 7px 0;
+  grid-template-columns: minmax(0, 1.38fr) minmax(200px, 1fr);
+  gap: 24px;
+  align-items: center;
 }
-.wg-up-row + .wg-up-row {
+.wg-film-media {
+  min-width: 0;
+}
+.wg-film-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.wg-film-mark {
+  margin-bottom: 12px;
+}
+.wg-film-title {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.24;
+  color: var(--c-ink);
+}
+.wg-film-meta {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--c-fp-muted);
+  font-variant-numeric: tabular-nums;
+}
+.wg-film-desc {
+  margin: 10px 0 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--c-wg-desc);
+}
+.wg-film-cta {
+  margin-top: 14px;
+  font-weight: 600;
+  border-bottom-width: 1.5px;
+}
+
+/* De-emphasized Bottom Single-Line Upcoming Footnote (Zero Chapter Number, Zero Cards, Zero Double Hairlines) */
+.wg-upcoming-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+  font-size: 12.5px;
+}
+.wg-upcoming-foot.is-after-content {
+  margin-top: 22px;
+  padding-top: 14px;
   border-top: 1px solid var(--c-line);
 }
-.wg-up-name-wrap {
+.wg-up-foot-left {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  min-width: 0;
+}
+.wg-up-foot-kicker {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  color: var(--c-fp-muted);
+  flex-shrink: 0;
+}
+.wg-up-foot-item {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  white-space: nowrap;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--c-ink);
+  font-weight: 500;
 }
 .wg-up-dot {
-  width: 5px;
-  height: 5px;
+  width: 5.5px;
+  height: 5.5px;
   border-radius: 50%;
   background: var(--c-gold);
   flex-shrink: 0;
+  display: inline-block;
 }
-.wg-up-title {
-  font-size: 13px;
+.wg-up-foot-title {
+  font-size: 12.5px;
   font-weight: 500;
   color: var(--c-ink);
   line-height: 1.45;
 }
-.wg-up-summary {
-  font-size: 12.5px;
-  color: var(--c-muted);
+.wg-up-foot-summary {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--c-wg-desc);
   line-height: 1.45;
-  min-width: 0;
 }
-.wg-up-status {
+.wg-up-foot-status,
+.wg-up-foot-inline-st {
   font-size: 11px;
   color: var(--c-fp-muted);
-  text-align: right;
   white-space: nowrap;
-}
-
-/* Section 3: Guitar Performance Top Spacing & Single Clean Hairline */
-.wg-section-video.has-top-divider {
-  margin-top: 28px;
-  padding-top: 26px;
-  border-top: 1px solid var(--c-line);
-}
-.wg-section-video.is-after-projects-only {
-  margin-top: 28px;
 }
 
 .wg-tabs {
@@ -3402,9 +3494,24 @@ html.is-dark .wg-proj-logo {
   font-variant-numeric: tabular-nums;
 }
 
-/* Single-Stage Magazine Editorial Video Layout */
+/* Single-Stage Magazine Editorial Video Layout (Scoped by [data-wg-group]) */
 .wg-editorial {
+  position: relative;
   min-width: 0;
+}
+.wg-editorial::after {
+  content: "";
+  position: absolute;
+  inset: -10px -12px;
+  border: 1.5px solid var(--c-gold);
+  border-radius: 4px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.4s var(--ease-studio);
+  will-change: opacity;
+}
+.wg-editorial.is-deep-linked::after {
+  opacity: 0.72;
 }
 .wg-editorial[hidden] {
   display: none;
@@ -3476,10 +3583,15 @@ html.is-dark .wg-proj-logo {
   color: var(--c-ink);
   border-bottom: 1px solid var(--c-line-strong);
 }
+.wg-ed-play-link:focus-visible {
+  outline: 2px solid var(--c-focus-ring);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
 .wg-ed-play-tri {
   width: 10px;
   height: 10px;
-  color: var(--map-accent-text);
+  color: var(--c-wg-gold-text);
   transition: transform 0.22s var(--ease-studio);
   will-change: transform;
 }
@@ -3508,6 +3620,13 @@ html.is-dark .wg-proj-logo {
   overflow: hidden;
   background: #141416;
   cursor: pointer;
+}
+html.is-dark .wg-ed-frame {
+  border: 1px solid rgba(243, 242, 238, 0.12);
+}
+.wg-ed-frame:focus-visible {
+  outline: 2px solid var(--c-focus-ring);
+  outline-offset: 3px;
 }
 .v7-root img.wg-ed-poster,
 .wg-ed-poster {
@@ -3670,6 +3789,13 @@ html.is-dark .wg-proj-logo {
   color: inherit;
   cursor: pointer;
 }
+.wg-track-row:last-child {
+  border-bottom: 0;
+}
+.wg-track-row:focus-visible {
+  outline: 2px solid var(--c-focus-ring);
+  outline-offset: -2px;
+}
 .wg-track-row::before {
   content: "";
   position: absolute;
@@ -3714,7 +3840,7 @@ html.is-dark .wg-proj-logo {
   flex: none;
 }
 .wg-track-row.is-active .wg-track-num {
-  color: var(--map-accent-text);
+  color: var(--c-wg-gold-text);
   font-weight: 600;
 }
 .wg-track-title {
@@ -4003,6 +4129,9 @@ html.is-dark .wg-proj-logo {
 .vlb-btn:focus-visible {
   outline: 2px solid #e89d1f;
   outline-offset: 3px;
+}
+.vlb-btn[hidden] {
+  display: none;
 }
 
 /* =====================================================================
@@ -4941,6 +5070,13 @@ html.is-dark .lb-img {
 }
 
 @media (max-width: 640px) {
+  .wg-film-stage {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  .wg-film-title {
+    font-size: 22px;
+  }
   .fp-detail-rows.is-multi {
     grid-template-columns: minmax(0, 1fr);
     gap: 3px;
@@ -4994,27 +5130,12 @@ html.is-dark .lb-img {
   .wg-proj-head {
     align-self: center;
   }
-  .wg-up-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas:
-      "name status"
-      "summary summary";
-    gap: 3px 12px;
-    padding: 8px 0;
-  }
-  .wg-up-name-wrap {
-    grid-area: name;
-  }
-  .wg-up-status {
-    grid-area: status;
-  }
-  .wg-up-summary {
-    grid-area: summary;
-    padding-left: 13px;
-  }
 }
 
 @media (max-width: 480px) {
+  .wg-ch-tag {
+    display: none;
+  }
   .fp-wish-row {
     grid-template-columns: 96px minmax(0, 1fr) 24px;
     gap: 10px;
@@ -5063,6 +5184,7 @@ html.is-dark .lb-img {
   .vlb-inner,
   .wg-poster,
   .wg-ed-poster,
+  .wg-editorial::after,
   .wg-play,
   .wg-play-hover,
   .wg-ed-play-tri,

@@ -1,6 +1,13 @@
 import { defineCollection, z } from "astro:content";
 import { glob } from "astro/loaders";
 import { OBJECT_POSITION_RE } from "./lib/object-position";
+import {
+  MAX_WORK_META_LEN,
+  MAX_WORK_SUMMARY_LEN,
+  isSafeWorkId,
+  isSafeWorkText,
+  normalizeWorkCategory,
+} from "./lib/works";
 
 const s = z.string(),
   b = z.boolean(),
@@ -148,11 +155,38 @@ const workUpcomingItem = z.object({
   status: s.optional(),
 });
 
+const workId = s
+  .trim()
+  .refine((v) => isSafeWorkId(v), "id 仅允许字母、数字、连字符和下划线")
+  .optional();
+
+const workMeta = s
+  .trim()
+  .refine(
+    (v) => isSafeWorkText(v, MAX_WORK_META_LEN),
+    `meta 超长或包含不安全内容（最多 ${MAX_WORK_META_LEN} 字）`,
+  )
+  .optional();
+
+const workSummary = s
+  .trim()
+  .refine(
+    (v) => isSafeWorkText(v, MAX_WORK_SUMMARY_LEN),
+    `summary 超长或包含不安全内容（最多 ${MAX_WORK_SUMMARY_LEN} 字）`,
+  )
+  .optional();
+
+const workCategory = z
+  .enum(["film", "guitar", "video", "project", "music", "game"])
+  .transform((value) => normalizeWorkCategory(value));
+
 const workEntryItem = z.object({
+  id: workId,
   title: s.min(1),
   displayLines: z.array(s).optional(),
-  category: s.min(1),
+  category: workCategory,
   year: z.union([s, z.number()]).transform(String).optional(),
+  meta: workMeta,
   subtitle: s.optional(),
   sessionLabel: s.optional(),
   tag: s.optional(),
@@ -161,7 +195,7 @@ const workEntryItem = z.object({
   video: s.optional(),
   audio: s.optional(),
   url: url.optional(),
-  summary: s.optional(),
+  summary: workSummary,
 });
 
 function collection<T extends z.ZodRawShape>(name: string, fields: T) {

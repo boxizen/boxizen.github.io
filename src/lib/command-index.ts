@@ -8,6 +8,7 @@ import {
 } from "../config/site";
 import { entries, formatFullDate, formatYearMonth } from "../entries";
 import { buildTravelMapData, extractTripPlaces } from "./travel-map";
+import { buildVideoGroups, normalizeWorkCategory } from "./works";
 
 export interface CommandItem {
   label: string;
@@ -77,6 +78,7 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
   const worksProjects = worksData?.projects ?? [];
   const worksItems = worksData?.items ?? [];
   const worksUpcoming = worksData?.upcoming ?? [];
+  const worksVideoGroups = buildVideoGroups(worksItems);
   const hasWorks =
     worksProjects.length > 0 ||
     worksItems.length > 0 ||
@@ -87,7 +89,10 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
   const wechat = socials.find((s) => !s.url && !s.placeholder)?.handle;
 
   const workKeywords = worksItems
-    .map((w) => `${w.title} ${w.category} ${w.year ?? ""}`)
+    .map(
+      (w) =>
+        `${w.id ?? ""} ${w.title} ${w.category} ${w.meta ?? ""} ${w.summary ?? ""} ${w.year ?? ""}`,
+    )
     .join(" ");
   const projectKeywords = worksProjects
     .map(
@@ -138,7 +143,7 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
             hint: "ASK AI",
             kind: "ask" as const,
             value: "Boxi 分享了哪些小作品和视频",
-            keywords: `works video 作品 视频 吉他 ${workKeywords}`,
+            keywords: `works video film guitar 作品 视频 视频作品 ai短片 短片 吉他 ${workKeywords}`,
           },
         ]
       : []),
@@ -195,7 +200,7 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
             hint: "SECTION",
             kind: "scroll" as const,
             value: "#v7-works",
-            keywords: `works 作品 开源 视频 音乐 项目 游戏 吉他 ${projectKeywords} ${workKeywords}`,
+            keywords: `works 作品 开源 视频 视频作品 ai短片 短片 音乐 项目 游戏 吉他 film guitar ${projectKeywords} ${workKeywords}`,
           },
         ]
       : []),
@@ -215,20 +220,25 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
     },
   ];
 
-  // Add direct video jump commands that also switch the editorial stage to the selected track
-  let videoTrackIndex = 0;
-  for (const item of worksItems) {
-    if (item.category === "video" && item.video) {
-      const displayStr = (item.displayLines ?? []).join(" ");
-      commands.push({
-        label: `查看视频：${item.title}${item.year ? `（${item.year}）` : ""}`,
-        hint: "VIDEO",
-        kind: "scroll",
-        value: `#v7-works:${videoTrackIndex}`,
-        keywords: `${item.title} ${displayStr} ${item.subtitle ?? ""} ${item.sessionLabel ?? ""} ${item.tag ?? ""} ${item.year ?? ""} 吉他 演奏 视频 video works`,
-      });
-      videoTrackIndex += 1;
-    }
+  // Add direct grouped video jump commands (#v7-works:<group>:<id>)
+  for (const item of worksVideoGroups.film) {
+    commands.push({
+      label: `查看视频作品：${item.title}${item.year ? `（${item.year}）` : ""}`,
+      hint: "AI FILM",
+      kind: "scroll",
+      value: `#v7-works:film:${item.id}`,
+      keywords: `${item.id} ${item.title} ${item.resolvedMeta} ${item.summary ?? ""} ${item.resolvedSession} ${item.resolvedTag} ${item.year ?? ""} ${item.duration ?? ""} 视频作品 ai短片 ai 短片 叙事短片 梦境 视频 电影 film video works`,
+    });
+  }
+  for (const item of worksVideoGroups.guitar) {
+    const displayStr = (item.displayLines ?? []).join(" ");
+    commands.push({
+      label: `查看吉他演奏：${item.title}${item.year ? `（${item.year}）` : ""}`,
+      hint: "GUITAR",
+      kind: "scroll",
+      value: `#v7-works:guitar:${item.id}`,
+      keywords: `${item.id} ${item.title} ${displayStr} ${item.subtitle ?? ""} ${item.resolvedSession} ${item.resolvedTag} ${item.year ?? ""} 吉他 演奏 视频 guitar video works`,
+    });
   }
 
   // Add visible posts/trips routes (in production mode, only real synced items exist here!)
@@ -364,21 +374,55 @@ export async function buildCommandIndex(): Promise<CommandIndexPayload> {
   }
 
   const catLabelMap = new Map(
-    (worksData?.categories ?? []).map((c) => [c.key, `${c.label} ${c.code}`]),
+    (worksData?.categories ?? []).map((c) => [
+      normalizeWorkCategory(c.key),
+      `${c.label} ${c.code}`,
+    ]),
   );
+  const videoWorkLookup = new Map<
+    string,
+    { group: "film" | "guitar"; id: string; resolvedMeta: string }
+  >();
+  for (const v of [...worksVideoGroups.film, ...worksVideoGroups.guitar]) {
+    videoWorkLookup.set(`${v.group}::${v.title}::${v.video}`, {
+      group: v.group,
+      id: v.id,
+      resolvedMeta: v.resolvedMeta,
+    });
+  }
   for (const [idx, item] of worksItems.entries()) {
-    const catInfo = catLabelMap.get(item.category) ?? item.category;
+    const normCat = normalizeWorkCategory(item.category);
+    const defaultCatInfo =
+      normCat === "film"
+        ? "视频作品 AI短片 AI FILM"
+        : normCat === "guitar"
+          ? "吉他演奏 GUITAR SESSIONS"
+          : normCat;
+    const catInfo = catLabelMap.get(normCat) ?? defaultCatInfo;
     const metaParts = [item.year, item.duration].filter(Boolean).join(" · ");
     const displayStr = (item.displayLines ?? []).join(" ");
+    const matchedVideo = item.video
+      ? videoWorkLookup.get(`${normCat}::${item.title}::${item.video}`)
+      : undefined;
+    const extraCatKeywords =
+      normCat === "film"
+        ? "视频作品 ai短片 ai 短片 叙事短片 film video"
+        : normCat === "guitar"
+          ? "吉他 演奏 guitar video"
+          : normCat;
     docs.push({
-      id: `work-item-${idx}`,
+      id: matchedVideo ? `work-${matchedVideo.group}-${matchedVideo.id}` : `work-item-${idx}`,
       section: "WORKS",
       title: `${item.title}${metaParts ? `（${metaParts}）` : ""}`,
       excerpt:
         item.summary ||
         `${item.title}${item.subtitle ? `（${item.subtitle}）` : ""}，收录于「一些小作品」（${catInfo}${metaParts ? ` · ${metaParts}` : ""}）。`,
-      keywords: `${item.title} ${displayStr} ${item.subtitle ?? ""} ${item.sessionLabel ?? ""} ${item.tag ?? ""} ${item.category} ${catInfo} ${item.year ?? ""} ${item.duration ?? ""} 作品 视频 吉他 演奏 works`,
-      href: item.url || "#v7-works",
+      keywords: `${item.id ?? ""} ${item.title} ${displayStr} ${item.meta ?? ""} ${item.summary ?? ""} ${item.subtitle ?? ""} ${item.sessionLabel ?? ""} ${item.tag ?? ""} ${normCat} ${catInfo} ${extraCatKeywords} ${item.year ?? ""} ${item.duration ?? ""} 作品 视频 works`,
+      href:
+        item.url ||
+        (matchedVideo
+          ? `#v7-works:${matchedVideo.group}:${matchedVideo.id}`
+          : "#v7-works"),
     });
   }
 

@@ -1,11 +1,14 @@
 ---
 publish: true
 title: 一些小作品
-updated: 2026-12-28
+updated: 2027-01-01
 categories:
-  - key: video
-    label: 视频
-    code: VIDEO
+  - key: film
+    label: 视频作品
+    code: AI FILM
+  - key: guitar
+    label: 吉他演奏
+    code: GUITAR SESSIONS
   - key: project
     label: 项目
     code: PROJECT
@@ -28,15 +31,24 @@ upcoming:
   - title: 独立小游戏
     summary: 轻量交互与玩法实验
     status: 筹备中
-  - title: AI 视频
-    summary: 生成式影像与短片创作
-    status: 筹备中
 items:
-  - title: Ebon Coast
+  - id: that-strange-dream
+    category: film
+    title: 那个奇怪的梦
+    year: "2026"
+    meta: 2026 · AI 叙事短片
+    duration: 03:32
+    summary: 用 AI 影像重构的一段梦境片段，记录关于日常与潜意识的短暂回响。
+    sessionLabel: SHORT FILM
+    tag: AI FILM
+    poster: /blog-assets/0133eec369004cd532c4.webp
+    video: /blog-assets/c86b999dd3462034cfbc.mp4
+  - id: ebon-coast
+    title: Ebon Coast
     displayLines:
       - EBON
       - COAST.
-    category: video
+    category: guitar
     year: "2022"
     subtitle: 吉他演奏
     sessionLabel: GUITAR SESSION
@@ -44,11 +56,12 @@ items:
     duration: 03:47
     poster: /blog-assets/eca0b5e6b71c0f993915.webp
     video: /blog-assets/f54c09337a463a2a340a.mp4
-  - title: Slow Dancing in a Burning Room
+  - id: slow-dancing-in-a-burning-room
+    title: Slow Dancing in a Burning Room
     displayLines:
       - SLOW
       - DANCING.
-    category: video
+    category: guitar
     year: "2021"
     subtitle: 吉他演奏 · Slow Dancing in a Burning Room
     sessionLabel: GUITAR SESSION
@@ -56,11 +69,12 @@ items:
     duration: 01:40
     poster: /blog-assets/956c13d6444f6e29b667.webp
     video: /blog-assets/b7e5218d7bf6916ecd55.mp4
-  - title: Time Capsule
+  - id: time-capsule
+    title: Time Capsule
     displayLines:
       - TIME
       - CAPSULE.
-    category: video
+    category: guitar
     year: "2016"
     subtitle: 吉他演奏
     sessionLabel: GUITAR SESSION
@@ -70,11 +84,8 @@ items:
     video: /blog-assets/019475e7992a18901a6f.mp4
 ---
 
-本文件用于管理首页「02 一些小作品」，按 `category` 自动分类展示（空分类自动隐藏；仅 1 个分类时不显示多余切换栏；≥ 2 个分类时自动出现分类切换）：
+本文件用于管理首页「02 一些小作品」，按 `projects`（01 开源项目）、`items[].category: "film"`（02 视频作品）、`items[].category: "guitar"`（03 吉他演奏，兼容旧值 `video`）与 `upcoming`（底部近期构思附注）自动组织展示：
 
 - **删除作品**：直接删掉 `items` 中对应条目并跑 `pnpm sync`，首页与旧视频/封面副本会自动清理。
-- **新增视频**：把 `.mp4` 与封面 `.webp` 放到 `assets/works/`，照上面格式新增一条 `category: "video"`（`displayLines`、`subtitle`、`sessionLabel`、`tag` 均为可选，不填会自动降级使用 `title` 与默认值）。
-- **新增项目 / 音乐 / 游戏示例**：
-  - 项目（`category: "project"`）：`title`、`year`、可选 `url`
-  - 音乐（`category: "music"`）：`title`、`year`、`duration`、`audio: "../assets/works/xxx.mp3"`
-  - 游戏（`category: "game"`）：`title`、`year`、`poster: "../assets/works/xxx.webp"`、`url`
+- **新增视频作品**：把 `.mp4` 与 16:9 封面放到 `assets/works/`，新增一条 `category: "film"`，填写 `id`、`title`、`year`、`meta`、`duration`、`summary`、`poster`、`video`。
+- **新增吉他演奏**：新增一条 `category: "guitar"`（`displayLines`、`subtitle`、`sessionLabel`、`tag` 均为可选）。

@@ -1,25 +1,12 @@
 ---
-export interface WorkCategory {
-  key: string;
-  label: string;
-  code: string;
-}
+import {
+  buildVideoGroups,
+  normalizeWorkCategory,
+  type WorkCategory,
+  type WorkItem,
+} from "../lib/works";
 
-export interface WorkItem {
-  title: string;
-  displayLines?: string[];
-  category: string;
-  year?: string;
-  subtitle?: string;
-  sessionLabel?: string;
-  tag?: string;
-  duration?: string;
-  poster?: string;
-  video?: string;
-  audio?: string;
-  url?: string;
-  summary?: string;
-}
+export type { WorkCategory, WorkItem };
 
 export interface WorkProject {
   id: string;
@@ -74,26 +61,78 @@ const safeProjects = projects.map((p) => ({
   monogram: p.title.trim().slice(0, 1).toUpperCase(),
 }));
 
+const { film: filmItems, guitar: guitarItems } = buildVideoGroups(items);
+const defaultFilm = filmItems[0] ?? null;
+const defaultGuitar = guitarItems[0] ?? null;
+
 const hasProjects = safeProjects.length > 0;
+const hasFilm = filmItems.length > 0;
+const hasGuitar = guitarItems.length > 0;
 const hasUpcoming = upcoming.length > 0;
 
-const countByKey = new Map<string, number>();
-for (const item of items) {
-  countByKey.set(item.category, (countByKey.get(item.category) ?? 0) + 1);
-}
+// Dynamic sequential chapter numbers (01, 02, 03...) across active published chapters
+let nextChapterIdx = 0;
+const nextChapterNum = () => String(++nextChapterIdx).padStart(2, "0");
+const projectsChapterNum = hasProjects ? nextChapterNum() : "";
+const filmChapterNum = hasFilm ? nextChapterNum() : "";
+const guitarChapterNum = hasGuitar ? nextChapterNum() : "";
 
-const activeCategories: Array<WorkCategory & { count: number }> = [];
-const seenKeys = new Set<string>();
+// Compute guitar footer year span automatically from configured guitar years
+const guitarYears = guitarItems
+  .map((v) => Number.parseInt(String(v.year ?? ""), 10))
+  .filter((n) => Number.isFinite(n));
+const minGuitarYear = guitarYears.length ? Math.min(...guitarYears) : null;
+const maxGuitarYear = guitarYears.length ? Math.max(...guitarYears) : null;
+const baseSessionWord = defaultGuitar?.resolvedSession || "GUITAR SESSION";
+const pluralSessionWord =
+  guitarItems.length > 1 && !baseSessionWord.endsWith("S")
+    ? `${baseSessionWord}S`
+    : baseSessionWord;
+const guitarFooterLeftLabel =
+  minGuitarYear && maxGuitarYear
+    ? minGuitarYear === maxGuitarYear
+      ? `${minGuitarYear} / ${pluralSessionWord}`
+      : `${minGuitarYear} — ${maxGuitarYear} / ${pluralSessionWord}`
+    : pluralSessionWord;
+
+// Extra non-video categories (game / project / music / other) for future expansion
+const extraItems = items.filter((i) => {
+  const cat = normalizeWorkCategory(i.category);
+  return !(cat === "film" || cat === "guitar");
+});
+const gameItems = extraItems.filter(
+  (i) => normalizeWorkCategory(i.category) === "game",
+);
+const projectItems = extraItems.filter(
+  (i) => normalizeWorkCategory(i.category) === "project",
+);
+const musicItems = extraItems.filter(
+  (i) => normalizeWorkCategory(i.category) === "music",
+);
+const otherItems = extraItems.filter(
+  (i) => !["game", "project", "music"].includes(normalizeWorkCategory(i.category)),
+);
+const isGameSingle = gameItems.length === 1;
+
+const extraCountByKey = new Map<string, number>();
+for (const item of extraItems) {
+  const key = normalizeWorkCategory(item.category);
+  extraCountByKey.set(key, (extraCountByKey.get(key) ?? 0) + 1);
+}
+const activeExtraCategories: Array<WorkCategory & { count: number }> = [];
+const seenExtraKeys = new Set<string>();
 for (const cat of categories) {
-  const count = countByKey.get(cat.key) ?? 0;
-  if (count > 0) {
-    activeCategories.push({ ...cat, count });
-    seenKeys.add(cat.key);
+  const key = normalizeWorkCategory(cat.key);
+  if (key === "film" || key === "guitar") continue;
+  const count = extraCountByKey.get(key) ?? 0;
+  if (count > 0 && !seenExtraKeys.has(key)) {
+    activeExtraCategories.push({ ...cat, key, count });
+    seenExtraKeys.add(key);
   }
 }
-for (const [key, count] of countByKey.entries()) {
-  if (!seenKeys.has(key) && count > 0) {
-    activeCategories.push({
+for (const [key, count] of extraCountByKey.entries()) {
+  if (!seenExtraKeys.has(key) && count > 0) {
+    activeExtraCategories.push({
       key,
       label: key,
       code: key.toUpperCase(),
@@ -101,61 +140,26 @@ for (const [key, count] of countByKey.entries()) {
     });
   }
 }
+const showExtraTabs = activeExtraCategories.length >= 2;
 
-const showTabs = activeCategories.length >= 2;
-
-function resolveDisplayLines(item: WorkItem): string[] {
-  if (item.displayLines && item.displayLines.length > 0) {
-    return item.displayLines;
-  }
-  const upper = item.title.toUpperCase();
-  const words = upper.split(/\s+/).filter(Boolean);
-  if (words.length >= 2) {
-    return [words[0], `${words[1]}.`];
-  }
-  return [`${upper}.`];
-}
-
-function formatSubtitle(item: WorkItem): string {
-  const parts = [item.year, item.subtitle].filter(Boolean);
-  return parts.join(" · ");
-}
-
-const videoItems = items
-  .filter((i) => i.category === "video" && i.video)
-  .map((item, idx) => ({
-    ...item,
-    videoIdx: idx,
-    num: String(idx + 1).padStart(2, "0"),
-    resolvedLines: resolveDisplayLines(item),
-    resolvedSubtitle: formatSubtitle(item),
-    resolvedSession: item.sessionLabel || "VIDEO SESSION",
-    resolvedTag: item.tag || "VIDEO",
-  }));
-
-const defaultVideo = videoItems[0] ?? null;
-
-// Compute footer year span automatically from configured video years
-const numericYears = videoItems
-  .map((v) => Number.parseInt(String(v.year ?? ""), 10))
-  .filter((n) => Number.isFinite(n));
-const minYear = numericYears.length ? Math.min(...numericYears) : null;
-const maxYear = numericYears.length ? Math.max(...numericYears) : null;
-const baseSessionWord = defaultVideo?.resolvedSession || "GUITAR SESSION";
-const pluralSessionWord =
-  videoItems.length > 1 && !baseSessionWord.endsWith("S")
-    ? `${baseSessionWord}S`
-    : baseSessionWord;
-const footerLeftLabel =
-  minYear && maxYear
-    ? minYear === maxYear
-      ? `${minYear} / ${pluralSessionWord}`
-      : `${minYear} — ${maxYear} / ${pluralSessionWord}`
-    : pluralSessionWord;
-
-const videoClientPayload = JSON.stringify(
-  videoItems.map((v) => ({
-    idx: v.videoIdx,
+const groupsClientPayload = JSON.stringify({
+  film: filmItems.map((v) => ({
+    id: v.id,
+    group: "film",
+    idx: v.indexInGroup,
+    num: v.num,
+    title: v.title,
+    meta: v.resolvedMeta,
+    summary: v.summary || "",
+    sessionLabel: v.resolvedSession,
+    tag: v.resolvedTag,
+    year: v.year || "",
+    duration: v.duration || "",
+  })),
+  guitar: guitarItems.map((v) => ({
+    id: v.id,
+    group: "guitar",
+    idx: v.indexInGroup,
     num: v.num,
     title: v.title,
     displayLines: v.resolvedLines,
@@ -165,23 +169,24 @@ const videoClientPayload = JSON.stringify(
     year: v.year || "",
     duration: v.duration || "",
   })),
-).replace(/</g, "\\u003c");
-
-const gameItems = items.filter((i) => i.category === "game");
-const projectItems = items.filter((i) => i.category === "project");
-const musicItems = items.filter((i) => i.category === "music");
-const otherItems = items.filter(
-  (i) => !["video", "game", "project", "music"].includes(i.category),
-);
-const isGameSingle = gameItems.length === 1;
+}).replace(/</g, "\\u003c");
 ---
 
 <div class="wg-wrap" id="wg-root">
-  <!-- Section 1: Open-Source Projects (Top-First, Zero Hidden Tabs, Frameless Swiss Index Rows) -->
+  <!-- Chapter 01: Open-Source Projects (Swiss Numbered Chapter Header + Frameless Rows) -->
   {
     hasProjects && (
       <div class="wg-section wg-section-projects" data-wg-section="projects">
-        <div class="wg-group-eyebrow">开源项目</div>
+        <div class="wg-ch-head">
+          <span class="wg-ch-num">{projectsChapterNum}</span>
+          <h3 class="wg-ch-title">开源项目</h3>
+          {safeProjects.length >= 2 && (
+            <span class="wg-ch-cnt">· {safeProjects.length}</span>
+          )}
+          <span class="wg-ch-rule" aria-hidden="true" />
+          <span class="wg-ch-tag">OPEN SOURCE</span>
+        </div>
+
         <div class="wg-proj-list">
           {safeProjects.map((project) => {
             const Tag = project.safeUrl ? "a" : "div";
@@ -233,85 +238,177 @@ const isGameSingle = gameItems.length === 1;
     )
   }
 
-  <!-- Section 2: Upcoming Directions (Frameless Minimalist Catalog Rows, Zero Dead Links) -->
+  <!-- Chapter 02: AI Film Showcase (Z-Pattern Left 16:9 Cinema Frame + Right Editorial Notes) -->
   {
-    hasUpcoming && (
+    defaultFilm && (
       <div
         class:list={[
-          "wg-upcoming",
-          { "is-after-projects": hasProjects },
+          "wg-editorial",
+          "wg-section-film",
+          { "is-subsequent": hasProjects },
         ]}
-        data-wg-section="upcoming"
+        data-wg-group="film"
+        data-wg-section="film"
       >
-        <div class="wg-upcoming-eyebrow">近期构思</div>
-        <ul class="wg-up-list">
-          {upcoming.map((item) => (
-            <li class="wg-up-row">
-              <span class="wg-up-name-wrap">
-                <span class="wg-up-dot" aria-hidden="true" />
-                <span class="wg-up-title">{item.title}</span>
+        <div class="wg-ch-head">
+          <span class="wg-ch-num">{filmChapterNum}</span>
+          <h3 class="wg-ch-title">视频作品</h3>
+          {filmItems.length >= 2 && (
+            <span class="wg-ch-cnt">· {filmItems.length}</span>
+          )}
+          <span class="wg-ch-rule" aria-hidden="true" />
+          <span class="wg-ch-tag">AI FILM</span>
+        </div>
+
+        <div class="wg-film-stage">
+          <div class="wg-film-media">
+            <button
+              type="button"
+              class="wg-ed-frame wg-film-frame"
+              data-wg-role="frame"
+              aria-label={`播放视频作品：${defaultFilm.title}${defaultFilm.year ? `（${defaultFilm.year}）` : ""}${defaultFilm.duration ? `，时长 ${defaultFilm.duration}` : ""}`}
+            >
+              {filmItems.map((v, idx) => (
+                <img
+                  class:list={["wg-ed-poster", { "is-active": idx === 0 }]}
+                  src={v.poster}
+                  alt={v.title}
+                  data-poster-index={idx}
+                  data-work-id={v.id}
+                  loading="eager"
+                  decoding="async"
+                />
+              ))}
+
+              <!-- Pure unobstructed print at rest on desktop; reveals softly on hover/focus; 36px corner badge on touch -->
+              <span class="wg-play wg-ed-play-badge" aria-hidden="true">
+                <span class="wg-play-layer wg-play-base">
+                  <svg viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M8 5.5v13l10.5-6.5L8 5.5z" />
+                  </svg>
+                </span>
+                <span class="wg-play-layer wg-play-hover">
+                  <svg viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M8 5.5v13l10.5-6.5L8 5.5z" />
+                  </svg>
+                </span>
               </span>
-              {item.summary && (
-                <span class="wg-up-summary">{item.summary}</span>
-              )}
-              {item.status && <span class="wg-up-status">{item.status}</span>}
-            </li>
-          ))}
-        </ul>
-      </div>
-    )
-  }
+            </button>
 
-  {
-    showTabs && (
-      <div class="wg-tabs" role="tablist" aria-label="作品分类筛选">
-        <button
-          type="button"
-          class="wg-tab is-active"
-          role="tab"
-          aria-selected="true"
-          data-wg-filter="all"
-        >
-          <span>全部</span>
-          <span class="wg-tab-count">
-            {String(items.length).padStart(2, "0")}
-          </span>
-        </button>
-        {activeCategories.map((cat) => (
-          <button
-            type="button"
-            class="wg-tab"
-            role="tab"
-            aria-selected="false"
-            data-wg-filter={cat.key}
+            <div class="wg-ed-cap">
+              <span class="wg-ed-session" data-wg-role="session">
+                {defaultFilm.num} / {defaultFilm.resolvedSession}
+              </span>
+              <span class="wg-ed-dot" aria-hidden="true" />
+            </div>
+          </div>
+
+          <div class="wg-film-copy">
+            <div class="wg-ed-mark wg-film-mark" aria-hidden="true">
+              <span class="wg-ed-bar" />
+              <span class="wg-ed-dot" />
+            </div>
+
+            <h4 class="wg-film-title" data-wg-role="title">
+              {defaultFilm.title}
+            </h4>
+
+            {defaultFilm.resolvedMeta && (
+              <p class="wg-film-meta" data-wg-role="meta">
+                {defaultFilm.resolvedMeta}
+              </p>
+            )}
+
+            {defaultFilm.summary && (
+              <p class="wg-film-desc" data-wg-role="summary">
+                {defaultFilm.summary}
+              </p>
+            )}
+
+            <button
+              type="button"
+              class="wg-ed-play-link wg-film-cta"
+              data-wg-role="play-btn"
+              aria-label={`播放视频作品：${defaultFilm.title}`}
+            >
+              <span>WATCH FILM</span>
+              <svg
+                class="wg-ed-play-tri"
+                viewBox="0 0 12 12"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <path d="M3 2.2v7.6L9.8 6 3 2.2z" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Swiss 1px Film Index Rows (strictly omitted when only 1 film; auto-appears when >= 2) -->
+        {filmItems.length >= 2 && (
+          <div
+            class="wg-track-list"
+            role="list"
+            aria-label="视频作品索引"
           >
-            <span>{cat.label}</span>
-            <span class="wg-tab-count">
-              {String(cat.count).padStart(2, "0")}
-            </span>
-          </button>
-        ))}
+            {filmItems.map((v, idx) => {
+              const isActive = idx === 0;
+              return (
+                <button
+                  type="button"
+                  class:list={["wg-track-row", { "is-active": isActive }]}
+                  data-track-index={idx}
+                  data-work-id={v.id}
+                  aria-pressed={isActive ? "true" : "false"}
+                  aria-label={
+                    isActive
+                      ? `播放：${v.title}（${v.year} · ${v.duration}）`
+                      : `切换到：${v.title}（${v.year} · ${v.duration}）`
+                  }
+                >
+                  <span class="wg-track-left">
+                    <span class="wg-track-num">{v.num}</span>
+                    <span class="wg-track-title">{v.title}</span>
+                  </span>
+                  <span class="wg-track-right">
+                    <span class="wg-track-spec">
+                      {[v.year, v.duration].filter(Boolean).join(" · ")}
+                    </span>
+                    <span class="wg-track-cta" aria-hidden="true">
+                      WATCH ↗
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
     )
   }
 
-  <!-- Section 3: Guitar Performance Editorial Stage -->
+  <!-- Chapter 03: Guitar Sessions (Z-Pattern Mirror: Left Big Title + Right 16:9 Poster) -->
   {
-    defaultVideo && (
+    defaultGuitar && (
       <div
         class:list={[
           "wg-editorial",
           "wg-section-video",
-          {
-            "has-top-divider": hasUpcoming,
-            "is-after-projects-only": hasProjects && !hasUpcoming,
-          },
+          { "is-subsequent": hasProjects || hasFilm },
         ]}
-        data-wg-group="video"
-        data-wg-cat="video"
+        data-wg-group="guitar"
+        data-wg-section="guitar"
       >
-        <div class="wg-group-eyebrow wg-group-eyebrow-video">吉他演奏</div>
-        <!-- Upper 2-Column Editorial Stage (Reference Print Composition) -->
+        <div class="wg-ch-head">
+          <span class="wg-ch-num">{guitarChapterNum}</span>
+          <h3 class="wg-ch-title">吉他演奏</h3>
+          {guitarItems.length >= 2 && (
+            <span class="wg-ch-cnt">· {guitarItems.length}</span>
+          )}
+          <span class="wg-ch-rule" aria-hidden="true" />
+          <span class="wg-ch-tag">GUITAR SESSIONS</span>
+        </div>
+
         <div class="wg-ed-stage">
           <div class="wg-ed-copy">
             <div class="wg-ed-mark" aria-hidden="true">
@@ -319,21 +416,21 @@ const isGameSingle = gameItems.length === 1;
               <span class="wg-ed-dot" />
             </div>
 
-            <h3 class="wg-ed-title" id="wg-ed-title">
-              {defaultVideo.resolvedLines.map((line) => (
+            <h4 class="wg-ed-title" data-wg-role="title">
+              {defaultGuitar.resolvedLines.map((line) => (
                 <span class="wg-ed-line">{line}</span>
               ))}
-            </h3>
+            </h4>
 
-            <p class="wg-ed-sub" id="wg-ed-sub">
-              {defaultVideo.resolvedSubtitle}
+            <p class="wg-ed-sub" data-wg-role="sub">
+              {defaultGuitar.resolvedSubtitle}
             </p>
 
             <button
               type="button"
               class="wg-ed-play-link"
-              id="wg-ed-play-btn"
-              aria-label={`播放当前视频：${defaultVideo.title}`}
+              data-wg-role="play-btn"
+              aria-label={`播放当前视频：${defaultGuitar.title}`}
             >
               <span>PLAY SESSION</span>
               <svg
@@ -351,22 +448,21 @@ const isGameSingle = gameItems.length === 1;
             <button
               type="button"
               class="wg-ed-frame"
-              id="wg-ed-frame"
-              aria-label={`播放视频：${defaultVideo.title}${defaultVideo.year ? `（${defaultVideo.year}）` : ""}${defaultVideo.duration ? `，时长 ${defaultVideo.duration}` : ""}`}
+              data-wg-role="frame"
+              aria-label={`播放视频：${defaultGuitar.title}${defaultGuitar.year ? `（${defaultGuitar.year}）` : ""}${defaultGuitar.duration ? `，时长 ${defaultGuitar.duration}` : ""}`}
             >
-              {videoItems.map((v, idx) => (
+              {guitarItems.map((v, idx) => (
                 <img
                   class:list={["wg-ed-poster", { "is-active": idx === 0 }]}
                   src={v.poster}
                   alt={v.title}
                   data-poster-index={idx}
+                  data-work-id={v.id}
                   loading="eager"
                   decoding="async"
                 />
               ))}
 
-              <!-- Desktop: hidden at rest (pure unobstructed print), reveals on hover/focus via opacity + transform ONLY -->
-              <!-- Touch (@media hover: none): subtle 36px frosted badge at bottom-right 12px -->
               <span class="wg-play wg-ed-play-badge" aria-hidden="true">
                 <span class="wg-play-layer wg-play-base">
                   <svg viewBox="0 0 24 24" fill="currentColor">
@@ -382,8 +478,8 @@ const isGameSingle = gameItems.length === 1;
             </button>
 
             <div class="wg-ed-cap">
-              <span class="wg-ed-session" id="wg-ed-session">
-                {defaultVideo.num} / {defaultVideo.resolvedSession}
+              <span class="wg-ed-session" data-wg-role="session">
+                {defaultGuitar.num} / {defaultGuitar.resolvedSession}
               </span>
               <span class="wg-ed-dot" aria-hidden="true" />
             </div>
@@ -392,29 +488,29 @@ const isGameSingle = gameItems.length === 1;
 
         <!-- Bottom Full-Width 1px Hairline Meta Bar -->
         <div class="wg-ed-footer">
-          <span class="wg-ed-range">{footerLeftLabel}</span>
-          <span class="wg-ed-meta" id="wg-ed-meta">
-            {[defaultVideo.duration, defaultVideo.resolvedTag]
+          <span class="wg-ed-range">{guitarFooterLeftLabel}</span>
+          <span class="wg-ed-meta" data-wg-role="meta-bar">
+            {[defaultGuitar.duration, defaultGuitar.resolvedTag]
               .filter(Boolean)
               .join(" / ")}
           </span>
         </div>
 
         <!-- Minimalist Swiss 1px Track Index Rows (Hidden when only 1 video) -->
-        {videoItems.length >= 2 && (
+        {guitarItems.length >= 2 && (
           <div
             class="wg-track-list"
-            id="wg-track-list"
             role="list"
-            aria-label="视频曲目索引"
+            aria-label="吉他演奏曲目索引"
           >
-            {videoItems.map((v, idx) => {
+            {guitarItems.map((v, idx) => {
               const isActive = idx === 0;
               return (
                 <button
                   type="button"
                   class:list={["wg-track-row", { "is-active": isActive }]}
                   data-track-index={idx}
+                  data-work-id={v.id}
                   aria-pressed={isActive ? "true" : "false"}
                   aria-label={
                     isActive
@@ -443,6 +539,40 @@ const isGameSingle = gameItems.length === 1;
     )
   }
 
+  <!-- Optional Extra Categories (game / project / music) -->
+  {
+    showExtraTabs && (
+      <div class="wg-tabs" role="tablist" aria-label="其他作品分类筛选">
+        <button
+          type="button"
+          class="wg-tab is-active"
+          role="tab"
+          aria-selected="true"
+          data-wg-filter="all"
+        >
+          <span>全部</span>
+          <span class="wg-tab-count">
+            {String(extraItems.length).padStart(2, "0")}
+          </span>
+        </button>
+        {activeExtraCategories.map((cat) => (
+          <button
+            type="button"
+            class="wg-tab"
+            role="tab"
+            aria-selected="false"
+            data-wg-filter={cat.key}
+          >
+            <span>{cat.label}</span>
+            <span class="wg-tab-count">
+              {String(cat.count).padStart(2, "0")}
+            </span>
+          </button>
+        ))}
+      </div>
+    )
+  }
+
   {
     gameItems.length > 0 && (
       <div
@@ -451,7 +581,7 @@ const isGameSingle = gameItems.length === 1;
           "wg-sub-group",
           { "is-single": isGameSingle },
         ]}
-        data-wg-group="game"
+        data-wg-extra-group="game"
       >
         {gameItems.map((item) => {
           const Tag = item.url ? "a" : "div";
@@ -488,12 +618,12 @@ const isGameSingle = gameItems.length === 1;
 
   {
     (projectItems.length > 0 || otherItems.length > 0) && (
-      <div class="wg-list wg-sub-group" data-wg-group="project">
+      <div class="wg-list wg-sub-group" data-wg-extra-group="project">
         {[...projectItems, ...otherItems].map((item) =>
           item.url ? (
             <a
               class="wg-row"
-              data-wg-cat={item.category}
+              data-wg-cat={normalizeWorkCategory(item.category)}
               href={item.url}
               target="_blank"
               rel="noopener noreferrer"
@@ -510,7 +640,10 @@ const isGameSingle = gameItems.length === 1;
               </span>
             </a>
           ) : (
-            <div class="wg-row is-static" data-wg-cat={item.category}>
+            <div
+              class="wg-row is-static"
+              data-wg-cat={normalizeWorkCategory(item.category)}
+            >
               <span class="wg-row-main">
                 <span class="wg-row-title">{item.title}</span>
                 {item.summary && <span class="wg-row-desc">{item.summary}</span>}
@@ -527,7 +660,7 @@ const isGameSingle = gameItems.length === 1;
 
   {
     musicItems.length > 0 && (
-      <div class="wg-list wg-sub-group" data-wg-group="music">
+      <div class="wg-list wg-sub-group" data-wg-extra-group="music">
         {musicItems.map((item, idx) => (
           <div class="wg-row is-music" data-wg-cat="music">
             <span class="wg-row-main">
@@ -555,12 +688,47 @@ const isGameSingle = gameItems.length === 1;
       </div>
     )
   }
+
+  <!-- De-emphasized Bottom Single-Line Footnote: Upcoming Ideas (Zero Chapter Number, Zero Cards, Zero Double Hairlines) -->
+  {
+    hasUpcoming && (
+      <div
+        class:list={[
+          "wg-upcoming-foot",
+          {
+            "is-after-content":
+              hasProjects || hasFilm || hasGuitar || extraItems.length > 0,
+          },
+        ]}
+        data-wg-section="upcoming"
+      >
+        <div class="wg-up-foot-left">
+          <span class="wg-up-foot-kicker">近期构思</span>
+          {upcoming.map((item) => (
+            <span class="wg-up-foot-item">
+              <span class="wg-up-dot" aria-hidden="true" />
+              <span class="wg-up-foot-title">{item.title}</span>
+              {item.summary && (
+                <span class="wg-up-foot-summary">· {item.summary}</span>
+              )}
+              {upcoming.length > 1 && item.status && (
+                <span class="wg-up-foot-inline-st">（{item.status}）</span>
+              )}
+            </span>
+          ))}
+        </div>
+        {upcoming.length === 1 && upcoming[0].status && (
+          <span class="wg-up-foot-status">{upcoming[0].status}</span>
+        )}
+      </div>
+    )
+  }
 </div>
 
 <script
   type="application/json"
-  id="studio-works-video-data"
-  set:html={videoClientPayload}
+  id="studio-works-groups-data"
+  set:html={groupsClientPayload}
 />
 
 <script is:inline>
@@ -568,12 +736,12 @@ const isGameSingle = gameItems.length === 1;
     var root = document.getElementById("wg-root");
     if (!root) return;
 
-    // 1. Dynamic category tabs (when >= 2 non-empty categories)
+    // 1. Dynamic category tabs for extra categories (when >= 2 extra categories)
     var tabs = Array.prototype.slice.call(
       root.querySelectorAll(".wg-tab[data-wg-filter]"),
     );
-    var groups = Array.prototype.slice.call(
-      root.querySelectorAll("[data-wg-group]"),
+    var extraGroups = Array.prototype.slice.call(
+      root.querySelectorAll("[data-wg-extra-group]"),
     );
     var catItems = Array.prototype.slice.call(
       root.querySelectorAll("[data-wg-cat]"),
@@ -592,8 +760,7 @@ const isGameSingle = gameItems.length === 1;
             var cat = el.getAttribute("data-wg-cat");
             el.hidden = filter !== "all" && cat !== filter;
           });
-          groups.forEach(function (g) {
-            if (g.hasAttribute("data-wg-cat")) return;
+          extraGroups.forEach(function (g) {
             var visible = g.querySelector("[data-wg-cat]:not([hidden])");
             g.hidden = !visible;
           });
@@ -601,68 +768,102 @@ const isGameSingle = gameItems.length === 1;
       });
     }
 
-    // 2. Editorial single-stage video switcher + VideoLightbox bridge
-    var dataEl = document.getElementById("studio-works-video-data");
-    var titleEl = document.getElementById("wg-ed-title");
-    var subEl = document.getElementById("wg-ed-sub");
-    var sessionEl = document.getElementById("wg-ed-session");
-    var metaEl = document.getElementById("wg-ed-meta");
-    var frameBtn = document.getElementById("wg-ed-frame");
-    var playBtn = document.getElementById("wg-ed-play-btn");
-    var posters = Array.prototype.slice.call(
-      root.querySelectorAll(".wg-ed-poster[data-poster-index]"),
-    );
-    var trackRows = Array.prototype.slice.call(
-      root.querySelectorAll(".wg-track-row[data-track-index]"),
-    );
-
-    var VIDEOS = [];
+    // 2. Scoped video stage controllers (film / guitar, zero singleton IDs)
+    var dataEl = document.getElementById("studio-works-groups-data");
+    var GROUPS = {};
     if (dataEl) {
       try {
-        VIDEOS = JSON.parse(dataEl.textContent || "[]");
+        GROUPS = JSON.parse(dataEl.textContent || "{}");
       } catch (e) {
-        VIDEOS = [];
+        GROUPS = {};
       }
     }
 
-    if (VIDEOS.length) {
-      var activeIdx = 0;
+    var controllers = Object.create(null);
+    var stageEls = Array.prototype.slice.call(
+      root.querySelectorAll("[data-wg-group]"),
+    );
 
-      function selectTrack(idx) {
-        if (idx < 0 || idx >= VIDEOS.length) return;
+    stageEls.forEach(function (groupEl) {
+      var groupName = groupEl.getAttribute("data-wg-group");
+      if (!groupName || !Object.prototype.hasOwnProperty.call(GROUPS, groupName)) {
+        return;
+      }
+      var list = GROUPS[groupName];
+      if (!Array.isArray(list) || !list.length) return;
+
+      var titleEl = groupEl.querySelector('[data-wg-role="title"]');
+      var subEl = groupEl.querySelector('[data-wg-role="sub"]');
+      var metaEl = groupEl.querySelector('[data-wg-role="meta"]');
+      var summaryEl = groupEl.querySelector('[data-wg-role="summary"]');
+      var sessionEl = groupEl.querySelector('[data-wg-role="session"]');
+      var metaBarEl = groupEl.querySelector('[data-wg-role="meta-bar"]');
+      var frameBtn = groupEl.querySelector('[data-wg-role="frame"]');
+      var playBtn = groupEl.querySelector('[data-wg-role="play-btn"]');
+      var posters = Array.prototype.slice.call(
+        groupEl.querySelectorAll(".wg-ed-poster[data-poster-index]"),
+      );
+      var trackRows = Array.prototype.slice.call(
+        groupEl.querySelectorAll(".wg-track-row[data-track-index]"),
+      );
+
+      var activeIdx = 0;
+      var highlightTimer = null;
+
+      function pulseHighlight() {
+        clearTimeout(highlightTimer);
+        groupEl.classList.remove("is-deep-linked");
+        void groupEl.offsetWidth;
+        groupEl.classList.add("is-deep-linked");
+        highlightTimer = setTimeout(function () {
+          groupEl.classList.remove("is-deep-linked");
+        }, 1800);
+      }
+
+      function selectIndex(idx, opts) {
+        if (idx < 0 || idx >= list.length) return false;
         activeIdx = idx;
-        var v = VIDEOS[activeIdx];
+        var v = list[activeIdx];
 
         if (titleEl) {
-          titleEl.textContent = "";
-          (v.displayLines || [v.title.toUpperCase()]).forEach(function (line) {
-            var span = document.createElement("span");
-            span.className = "wg-ed-line";
-            span.textContent = line;
-            titleEl.appendChild(span);
-          });
+          if (groupName === "guitar") {
+            titleEl.textContent = "";
+            (v.displayLines || [v.title.toUpperCase()]).forEach(function (line) {
+              var span = document.createElement("span");
+              span.className = "wg-ed-line";
+              span.textContent = line;
+              titleEl.appendChild(span);
+            });
+          } else {
+            titleEl.textContent = v.title || "";
+          }
         }
         if (subEl) subEl.textContent = v.subtitle || "";
+        if (metaEl) metaEl.textContent = v.meta || "";
+        if (summaryEl) summaryEl.textContent = v.summary || "";
         if (sessionEl) {
           sessionEl.textContent = v.num + " / " + v.sessionLabel;
         }
-        if (metaEl) {
+        if (metaBarEl) {
           var metaParts = [];
           if (v.duration) metaParts.push(v.duration);
           if (v.tag) metaParts.push(v.tag);
-          metaEl.textContent = metaParts.join(" / ");
+          metaBarEl.textContent = metaParts.join(" / ");
         }
         if (frameBtn) {
+          var prefix = groupName === "film" ? "播放视频作品：" : "播放视频：";
           frameBtn.setAttribute(
             "aria-label",
-            "播放视频：" +
+            prefix +
               v.title +
               (v.year ? "（" + v.year + "）" : "") +
               (v.duration ? "，时长 " + v.duration : ""),
           );
         }
         if (playBtn) {
-          playBtn.setAttribute("aria-label", "播放当前视频：" + v.title);
+          var btnPrefix =
+            groupName === "film" ? "播放视频作品：" : "播放当前视频：";
+          playBtn.setAttribute("aria-label", btnPrefix + v.title);
         }
 
         posters.forEach(function (img, i) {
@@ -671,7 +872,7 @@ const isGameSingle = gameItems.length === 1;
 
         trackRows.forEach(function (row, i) {
           var hit = i === activeIdx;
-          var item = VIDEOS[i];
+          var item = list[i];
           row.classList.toggle("is-active", hit);
           row.setAttribute("aria-pressed", String(hit));
           if (item) {
@@ -684,24 +885,45 @@ const isGameSingle = gameItems.length === 1;
             );
           }
         });
+
+        if (opts && opts.highlight) {
+          pulseHighlight();
+        }
+        return true;
       }
 
-      function openCurrentVideo(triggerEl) {
+      function selectById(workId, opts) {
+        for (var i = 0; i < list.length; i++) {
+          if (list[i].id === workId) {
+            return selectIndex(i, opts);
+          }
+        }
+        return false;
+      }
+
+      function openCurrent(triggerEl) {
+        var cur = list[activeIdx];
+        if (!cur) return;
         window.dispatchEvent(
           new CustomEvent("boxi:open-video", {
-            detail: { index: activeIdx, trigger: triggerEl },
+            detail: {
+              group: groupName,
+              id: cur.id,
+              index: activeIdx,
+              trigger: triggerEl,
+            },
           }),
         );
       }
 
       if (frameBtn) {
         frameBtn.addEventListener("click", function () {
-          openCurrentVideo(frameBtn);
+          openCurrent(frameBtn);
         });
       }
       if (playBtn) {
         playBtn.addEventListener("click", function () {
-          openCurrentVideo(playBtn);
+          openCurrent(playBtn);
         });
       }
 
@@ -709,25 +931,97 @@ const isGameSingle = gameItems.length === 1;
         row.addEventListener("click", function () {
           var idx = Number(row.getAttribute("data-track-index") || 0);
           if (idx === activeIdx) {
-            openCurrentVideo(row);
+            openCurrent(row);
           } else {
-            selectTrack(idx);
+            selectIndex(idx);
           }
         });
       });
 
-      // Sync stage when user switches track inside VideoLightbox or via ⌘K
-      window.addEventListener("boxi:video-changed", function (e) {
-        if (e && e.detail && typeof e.detail.index === "number") {
-          selectTrack(e.detail.index);
+      controllers[groupName] = {
+        el: groupEl,
+        selectIndex: selectIndex,
+        selectById: selectById,
+      };
+    });
+
+    function dispatchSelectDetail(detail) {
+      if (!detail || typeof detail !== "object") return null;
+      var group = String(detail.group || "")
+        .trim()
+        .toLowerCase();
+      if (group === "video") group = "guitar";
+      var opts = { highlight: Boolean(detail.highlight) };
+
+      if (group && controllers[group]) {
+        var ctrl = controllers[group];
+        if (typeof detail.id === "string" && detail.id.trim()) {
+          if (ctrl.selectById(detail.id.trim(), opts)) return ctrl.el;
+        } else if (typeof detail.index === "number" && !isNaN(detail.index)) {
+          if (ctrl.selectIndex(detail.index, opts)) return ctrl.el;
         }
-      });
-      window.addEventListener("boxi:select-video", function (e) {
-        if (e && e.detail && typeof e.detail.index === "number") {
-          selectTrack(e.detail.index);
+        return null;
+      }
+
+      // Legacy flat numeric index without group -> default to guitar, then film
+      if (typeof detail.index === "number" && !isNaN(detail.index)) {
+        var fallback = controllers.guitar || controllers.film;
+        if (fallback && fallback.selectIndex(detail.index, opts)) {
+          return fallback.el;
         }
-      });
+      }
+      return null;
     }
+
+    window.addEventListener("boxi:video-changed", function (e) {
+      if (e && e.detail) {
+        dispatchSelectDetail({
+          group: e.detail.group,
+          id: e.detail.id,
+          index: e.detail.index,
+          highlight: false,
+        });
+      }
+    });
+
+    window.addEventListener("boxi:select-video", function (e) {
+      if (e && e.detail) {
+        dispatchSelectDetail(e.detail);
+      }
+    });
+
+    // Apply deep link hash on initial page load (#v7-works:<group>:<id> or legacy #v7-works:<idx>)
+    function applyDeepLinkHash() {
+      var hash = String(window.location.hash || "").trim();
+      if (hash.indexOf("#v7-works:") !== 0) return;
+      var parts = hash.split(":");
+      var matchedEl = null;
+      if (parts.length >= 3) {
+        matchedEl = dispatchSelectDetail({
+          group: parts[1],
+          id: parts.slice(2).join(":"),
+          highlight: true,
+        });
+      } else if (parts.length === 2 && /^\d+$/.test(parts[1])) {
+        matchedEl = dispatchSelectDetail({
+          index: Number(parts[1]),
+          highlight: true,
+        });
+      }
+      if (matchedEl && typeof matchedEl.scrollIntoView === "function") {
+        var reduced =
+          window.matchMedia &&
+          window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        setTimeout(function () {
+          matchedEl.scrollIntoView({
+            behavior: reduced ? "auto" : "smooth",
+            block: "center",
+          });
+        }, 60);
+      }
+    }
+    applyDeepLinkHash();
+    window.addEventListener("hashchange", applyDeepLinkHash);
 
     // 3. Inline audio playback for future music items (lazy load on click)
     var audio = document.getElementById("wg-audio-player");

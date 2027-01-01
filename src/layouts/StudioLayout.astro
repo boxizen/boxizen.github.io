@@ -723,31 +723,57 @@ const commandIndex = await buildCommandIndex();
             return false;
           }
           if (item.kind === "scroll") {
-            var parts = String(item.value || "").split(":");
+            var rawVal = String(item.value || "");
+            var parts = rawVal.split(":");
             var sel = parts[0];
             var arg = parts.length > 1 ? parts[1] : "";
-            var trackIdx = arg !== "" ? Number(arg) : NaN;
+            var subId = parts.length > 2 ? parts.slice(2).join(":") : "";
+            var trackIdx =
+              parts.length === 2 && /^\d+$/.test(arg) ? Number(arg) : NaN;
             var target = document.querySelector(sel);
             if (target) {
-              if (sel && sel.charAt(0) === "#") {
-                if (window.history && window.history.replaceState) {
-                  window.history.replaceState(null, "", sel);
-                } else {
-                  window.location.hash = sel;
-                }
-              }
+              var scrollTarget = target;
+              var nextHash = sel;
               if (sel === "#v7-ai-team" || arg === "expand") {
                 window.dispatchEvent(new CustomEvent("boxi:expand-ai-team"));
-              } else if (!isNaN(trackIdx)) {
+              } else if (sel === "#v7-works" && arg && subId) {
+                var normGroup = arg.toLowerCase() === "video" ? "guitar" : arg.toLowerCase();
+                if (normGroup === "film" || normGroup === "guitar") {
+                  nextHash = sel + ":" + normGroup + ":" + subId;
+                  var groupEl = document.querySelector(
+                    '#v7-works [data-wg-group="' + normGroup + '"]',
+                  );
+                  if (groupEl) scrollTarget = groupEl;
+                  window.dispatchEvent(
+                    new CustomEvent("boxi:select-video", {
+                      detail: { group: normGroup, id: subId, highlight: true },
+                    }),
+                  );
+                }
+              } else if (sel === "#v7-works" && !isNaN(trackIdx)) {
+                var legacyGroupEl =
+                  document.querySelector('#v7-works [data-wg-group="guitar"]') ||
+                  document.querySelector('#v7-works [data-wg-group="film"]');
+                if (legacyGroupEl) scrollTarget = legacyGroupEl;
                 window.dispatchEvent(
                   new CustomEvent("boxi:select-video", {
-                    detail: { index: trackIdx },
+                    detail: { index: trackIdx, highlight: true },
                   }),
                 );
               }
-              target.scrollIntoView({ behavior: "smooth" });
+              if (nextHash && nextHash.charAt(0) === "#") {
+                if (window.history && window.history.replaceState) {
+                  window.history.replaceState(null, "", nextHash);
+                } else {
+                  window.location.hash = nextHash;
+                }
+              }
+              scrollTarget.scrollIntoView({
+                behavior: reducedMotion ? "auto" : "smooth",
+                block: scrollTarget !== target ? "center" : "start",
+              });
             } else {
-              window.location.href = "/" + sel;
+              window.location.href = "/" + rawVal;
             }
             return false;
           }
@@ -796,11 +822,23 @@ const commandIndex = await buildCommandIndex();
           });
 
           if (raw) {
+            var rawLower = raw.toLowerCase();
             var directMatches = filtered.filter(function (c) {
               return c.kind !== "ask";
             });
             var askMatches = filtered.filter(function (c) {
               return c.kind === "ask";
+            });
+            var specificDirect = directMatches.filter(function (c) {
+              return (
+                c.label.toLowerCase().indexOf(rawLower) !== -1 ||
+                c.hint === "AI FILM" ||
+                c.hint === "GUITAR" ||
+                c.hint === "PROJECT"
+              );
+            });
+            var otherDirect = directMatches.filter(function (c) {
+              return specificDirect.indexOf(c) === -1;
             });
             var askFallback = {
               label: "直接问 Boxi AI：「" + raw + "」",
@@ -808,8 +846,14 @@ const commandIndex = await buildCommandIndex();
               kind: "ask",
               value: raw,
             };
-            if (directMatches.length > 0 && askMatches.length === 0) {
-              filtered = directMatches.concat([askFallback]);
+            if (
+              directMatches.length > 0 &&
+              (askMatches.length === 0 || specificDirect.length > 0)
+            ) {
+              filtered = specificDirect
+                .concat(otherDirect)
+                .concat(askMatches)
+                .concat([askFallback]);
             } else {
               filtered = [askFallback].concat(filtered);
             }

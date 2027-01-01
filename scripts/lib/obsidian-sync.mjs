@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { parse, stringify } from "yaml";
+import { validateWorkItem } from "../../src/lib/works-logic.mjs";
 
 const groups = ["pages", "posts", "trips", "projects", "takes"];
 const hidden = (name) => /^[._]/.test(name);
@@ -12,7 +13,7 @@ const slugPattern = /^[\p{L}\p{N}_-]+$/u;
 const ALLOWED_MEDIA_EXT =
   /^\.(webp|png|jpe?g|gif|avif|svg|heic|heif|mp4|webm|mp3|m4a)$/i;
 const HEIC_IMAGE_EXT = /^\.(heic|heif)$/i;
-const SANITIZABLE_IMAGE_EXT = /^\.(webp|jpe?g)$/i;
+const SANITIZABLE_IMAGE_EXT = /^\.(webp|jpe?g|png)$/i;
 const LOGO_IMAGE_EXT = /^\.(png|jpe?g|webp|heic|heif)$/i;
 const AUTO_OPTIMIZE_VIDEO_EXT = /^\.mp4$/i;
 const LARGE_MEDIA_BYTES = 1024 * 1024; // 1 MB threshold for streaming hash + size/mtime fast skip
@@ -223,6 +224,15 @@ function rewriteFrontmatterMedia(data, resolveMedia) {
   if (Array.isArray(data.items)) {
     for (const item of data.items) {
       if (!item || typeof item !== "object") continue;
+      validateWorkItem(item);
+      if (item.url !== undefined && item.url !== null && String(item.url).trim() !== "") {
+        if (!isSafeHttpUrl(item.url)) {
+          throw Error(
+            "作品链接协议不安全（仅允许 http/https）：" + String(item.url),
+          );
+        }
+        item.url = item.url.trim();
+      }
       for (const field of ["poster", "video", "audio"]) {
         if (typeof item[field] === "string" && item[field].trim()) {
           item[field] = resolveMedia(item[field]);
@@ -274,6 +284,37 @@ export function hasExifOrXmpMetadata(filePath, ext = path.extname(filePath)) {
       return false;
     }
     return buf.includes(MARKER_EXIF_CHUNK) || buf.includes(MARKER_XMP_CHUNK);
+  }
+  if (lowerExt === ".png") {
+    if (
+      buf.length >= 8 &&
+      buf[0] === 0x89 &&
+      buf[1] === 0x50 &&
+      buf[2] === 0x4e &&
+      buf[3] === 0x47
+    ) {
+      let off = 8;
+      while (off + 12 <= buf.length) {
+        const chunkLen = buf.readUInt32BE(off);
+        const type = buf.subarray(off + 4, off + 8).toString("ascii");
+        const dataEnd = off + 8 + chunkLen;
+        if (dataEnd + 4 > buf.length) break;
+        if (type === "eXIf") return true;
+        if (type === "iTXt" || type === "tEXt" || type === "zTXt") {
+          const chunkData = buf.subarray(off + 8, dataEnd);
+          if (
+            chunkData.includes(MARKER_XMP_NS) ||
+            chunkData.includes(Buffer.from("XML:com.adobe.xmp"))
+          ) {
+            return true;
+          }
+        }
+        if (type === "IEND") break;
+        off = dataEnd + 4;
+      }
+      return false;
+    }
+    return false;
   }
   // JPEG (.jpg / .jpeg)
   if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xd8) {

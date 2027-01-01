@@ -11,6 +11,7 @@ import TravelMap from "../components/TravelMap.astro";
 import FilmLightbox from "../components/FilmLightbox.astro";
 import { buildTravelMapData } from "../lib/travel-map";
 import { sanitizeObjectPosition } from "../lib/object-position";
+import { buildVideoGroups } from "../lib/works";
 import {
   PREVIEW_ALL,
   SHOW_WRITING_EMPTY_STATE,
@@ -60,15 +61,31 @@ const worksItems = works?.items ?? [];
 const worksUpcoming = works?.upcoming ?? [];
 const hasWorks =
   worksProjects.length > 0 || worksItems.length > 0 || worksUpcoming.length > 0;
-const videoLightboxItems = worksItems
-  .filter((i) => i.category === "video" && Boolean(i.video))
-  .map((i) => ({
+const worksVideoGroups = buildVideoGroups(worksItems);
+const videoLightboxGroups = {
+  film: worksVideoGroups.film.map((i) => ({
+    id: i.id,
+    group: "film" as const,
     title: i.title,
     year: i.year,
     duration: i.duration,
+    meta: i.resolvedMeta,
     poster: i.poster,
-    video: i.video!,
-  }));
+    video: i.video,
+  })),
+  guitar: worksVideoGroups.guitar.map((i) => ({
+    id: i.id,
+    group: "guitar" as const,
+    title: i.title,
+    year: i.year,
+    duration: i.duration,
+    meta: i.resolvedSubtitle,
+    poster: i.poster,
+    video: i.video,
+  })),
+};
+const hasVideoLightbox =
+  videoLightboxGroups.film.length > 0 || videoLightboxGroups.guitar.length > 0;
 
 const travelPage = await getEntry("pages", "travel");
 const travelMapData =
@@ -264,8 +281,8 @@ const archivePhotos: ArchivePhoto[] =
   }
 
   {
-    videoLightboxItems.length > 0 && (
-      <VideoLightbox slot="overlay" videos={videoLightboxItems} />
+    hasVideoLightbox && (
+      <VideoLightbox slot="overlay" groups={videoLightboxGroups} />
     )
   }
   {

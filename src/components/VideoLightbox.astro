@@ -1,18 +1,21 @@
 ---
 export interface VideoLightboxItem {
+  id: string;
+  group: "film" | "guitar";
   title: string;
   year?: string;
   duration?: string;
+  meta?: string;
   poster?: string;
   video: string;
 }
 
 export interface Props {
-  videos: VideoLightboxItem[];
+  groups: Record<string, VideoLightboxItem[]>;
 }
 
-const { videos } = Astro.props;
-const payloadJson = JSON.stringify(videos).replace(/</g, "\\u003c");
+const { groups = {} } = Astro.props;
+const payloadJson = JSON.stringify(groups).replace(/</g, "\\u003c");
 ---
 
 <div
@@ -30,34 +33,30 @@ const payloadJson = JSON.stringify(videos).replace(/</g, "\\u003c");
         id="vlb-video"
         controls
         playsinline
-        preload="metadata"
+        preload="none"
       ></video>
     </div>
     <div class="vlb-bar">
       <div class="vlb-meta" id="vlb-meta"></div>
       <div class="vlb-ctrls">
-        {
-          videos.length > 1 && (
-            <>
-              <button
-                type="button"
-                class="vlb-btn"
-                id="vlb-prev"
-                aria-label="上一支视频"
-              >
-                &lt; PREV
-              </button>
-              <button
-                type="button"
-                class="vlb-btn"
-                id="vlb-next"
-                aria-label="下一支视频"
-              >
-                NEXT &gt;
-              </button>
-            </>
-          )
-        }
+        <button
+          type="button"
+          class="vlb-btn"
+          id="vlb-prev"
+          aria-label="上一支视频"
+          hidden
+        >
+          &lt; PREV
+        </button>
+        <button
+          type="button"
+          class="vlb-btn"
+          id="vlb-next"
+          aria-label="下一支视频"
+          hidden
+        >
+          NEXT &gt;
+        </button>
         <button
           type="button"
           class="vlb-btn vlb-btn-close"
@@ -89,14 +88,39 @@ const payloadJson = JSON.stringify(videos).replace(/</g, "\\u003c");
 
     if (!dataEl || !backdrop || !video) return;
 
-    var VIDEOS = [];
+    var GROUPS = {};
     try {
-      VIDEOS = JSON.parse(dataEl.textContent || "[]");
+      var parsed = JSON.parse(dataEl.textContent || "{}");
+      if (Array.isArray(parsed)) {
+        GROUPS = { guitar: parsed };
+      } else if (parsed && typeof parsed === "object") {
+        GROUPS = parsed;
+      }
     } catch (e) {
       return;
     }
-    if (!VIDEOS.length) return;
 
+    var ALLOWED_GROUPS = { film: 1, guitar: 1 };
+
+    function getGroupList(groupName) {
+      var key = String(groupName || "")
+        .trim()
+        .toLowerCase();
+      if (key === "video") key = "guitar";
+      if (
+        !ALLOWED_GROUPS[key] ||
+        !Object.prototype.hasOwnProperty.call(GROUPS, key)
+      ) {
+        return null;
+      }
+      var list = GROUPS[key];
+      return Array.isArray(list) && list.length > 0
+        ? { key: key, list: list }
+        : null;
+    }
+
+    var activeGroup = null;
+    var activeList = [];
     var currentIdx = 0;
     var lastTrigger = null;
     var isOpen = false;
@@ -108,9 +132,17 @@ const payloadJson = JSON.stringify(videos).replace(/</g, "\\u003c");
       return parts.join(" · ");
     }
 
+    function syncNavButtons() {
+      var hasMulti = activeList.length > 1;
+      if (prevBtn) prevBtn.hidden = !hasMulti;
+      if (nextBtn) nextBtn.hidden = !hasMulti;
+    }
+
     function loadVideoAt(idx) {
-      currentIdx = (idx + VIDEOS.length) % VIDEOS.length;
-      var item = VIDEOS[currentIdx];
+      if (!activeList.length) return;
+      currentIdx = ((idx % activeList.length) + activeList.length) % activeList.length;
+      var item = activeList[currentIdx];
+      syncNavButtons();
       video.pause();
       if (item.poster) {
         video.setAttribute("poster", item.poster);
@@ -122,7 +154,11 @@ const payloadJson = JSON.stringify(videos).replace(/</g, "\\u003c");
       if (metaEl) metaEl.textContent = formatMeta(item);
       window.dispatchEvent(
         new CustomEvent("boxi:video-changed", {
-          detail: { index: currentIdx },
+          detail: {
+            group: activeGroup,
+            id: item.id,
+            index: currentIdx,
+          },
         }),
       );
       var playPromise = video.play();
@@ -131,9 +167,36 @@ const payloadJson = JSON.stringify(videos).replace(/</g, "\\u003c");
       }
     }
 
-    function openLightbox(idx, triggerEl) {
-      lastTrigger = triggerEl || document.activeElement;
+    function openLightbox(detail) {
+      var target = null;
+      if (detail && detail.group) {
+        target = getGroupList(detail.group);
+      } else {
+        target = getGroupList("guitar") || getGroupList("film");
+      }
+      if (!target) return;
+
+      var idx = 0;
+      if (detail && typeof detail.id === "string" && detail.id.trim()) {
+        var wantId = detail.id.trim();
+        var found = -1;
+        for (var i = 0; i < target.list.length; i++) {
+          if (target.list[i].id === wantId) {
+            found = i;
+            break;
+          }
+        }
+        if (found < 0) return;
+        idx = found;
+      } else if (detail && typeof detail.index === "number" && !isNaN(detail.index)) {
+        idx = detail.index;
+      }
+
+      activeGroup = target.key;
+      activeList = target.list;
+      lastTrigger = (detail && detail.trigger) || document.activeElement;
       isOpen = true;
+      backdrop.setAttribute("data-vlb-group", activeGroup);
       backdrop.classList.add("open");
       backdrop.setAttribute("aria-hidden", "false");
       document.body.style.overflow = "hidden";
@@ -150,10 +213,14 @@ const payloadJson = JSON.stringify(videos).replace(/</g, "\\u003c");
       isOpen = false;
       video.pause();
       video.removeAttribute("src");
+      video.removeAttribute("poster");
       video.load();
       backdrop.classList.remove("open");
       backdrop.setAttribute("aria-hidden", "true");
+      backdrop.removeAttribute("data-vlb-group");
       document.body.style.overflow = "";
+      activeGroup = null;
+      activeList = [];
       if (lastTrigger && typeof lastTrigger.focus === "function") {
         lastTrigger.focus();
       }
@@ -162,26 +229,37 @@ const payloadJson = JSON.stringify(videos).replace(/</g, "\\u003c");
 
     document.querySelectorAll("[data-video-index]").forEach(function (el) {
       el.addEventListener("click", function () {
+        var group = el.getAttribute("data-video-group") || "";
+        var id = el.getAttribute("data-video-id") || "";
         var idx = Number(el.getAttribute("data-video-index") || 0);
-        openLightbox(idx, el);
+        openLightbox({
+          group: group || undefined,
+          id: id || undefined,
+          index: idx,
+          trigger: el,
+        });
       });
     });
 
     window.addEventListener("boxi:open-video", function (e) {
       if (!e || !e.detail) return;
-      var idx = Number(e.detail.index || 0);
-      openLightbox(idx, e.detail.trigger || document.activeElement);
+      openLightbox({
+        group: e.detail.group,
+        id: e.detail.id,
+        index: typeof e.detail.index === "number" ? e.detail.index : undefined,
+        trigger: e.detail.trigger || document.activeElement,
+      });
     });
 
     if (prevBtn) {
       prevBtn.addEventListener("click", function () {
-        if (!isOpen) return;
+        if (!isOpen || activeList.length <= 1) return;
         loadVideoAt(currentIdx - 1);
       });
     }
     if (nextBtn) {
       nextBtn.addEventListener("click", function () {
-        if (!isOpen) return;
+        if (!isOpen || activeList.length <= 1) return;
         loadVideoAt(currentIdx + 1);
       });
     }
@@ -200,10 +278,10 @@ const payloadJson = JSON.stringify(videos).replace(/</g, "\\u003c");
         return;
       }
       if (document.activeElement === video) return;
-      if (VIDEOS.length > 1 && e.key === "ArrowLeft") {
+      if (activeList.length > 1 && e.key === "ArrowLeft") {
         e.preventDefault();
         loadVideoAt(currentIdx - 1);
-      } else if (VIDEOS.length > 1 && e.key === "ArrowRight") {
+      } else if (activeList.length > 1 && e.key === "ArrowRight") {
         e.preventDefault();
         loadVideoAt(currentIdx + 1);
       }
