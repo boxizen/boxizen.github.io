@@ -3,19 +3,19 @@ publish: true
 title: 影像画册
 updated: 2026-12-28
 photos:
-  - image: /blog-assets/5efc359ddadb1b16d2a3.webp
+  - image: https://media.liziro.com/blog-assets/5efc359ddadb1b16d2a3.webp
     caption: Tekapo 湖畔的秋日倒影
     meta: 01 / NEW ZEALAND
     alt: 新西兰 Tekapo 湖畔金黄秋叶与雪山倒影
-  - image: /blog-assets/30242d81105ad618bdc9.webp
+  - image: https://media.liziro.com/blog-assets/30242d81105ad618bdc9.webp
     caption: 粉橘晚霞下的铁桥剪影
     meta: 02 / NEW ZEALAND
     alt: 晚霞与人行铁桥在湖面的倒影
-  - image: /blog-assets/4498bb3288a281d9ce36.webp
+  - image: https://media.liziro.com/blog-assets/4498bb3288a281d9ce36.webp
     caption: 南岛山谷里的明黄公路
     meta: 03 / NEW ZEALAND
     alt: 新西兰南岛金色山谷公路与明黄敞篷车
-  - image: /blog-assets/9727393e5f755581d436.webp
+  - image: https://media.liziro.com/blog-assets/9727393e5f755581d436.webp
     caption: 隔岸远眺奥克兰天际线
     meta: 04 / NEW ZEALAND
     alt: 从海湾公园远眺奥克兰城市天际线与天空塔

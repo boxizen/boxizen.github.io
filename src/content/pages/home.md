@@ -9,7 +9,7 @@ heroTitleLines:
 heroSubtitle: 工程实践、个人随笔与 35mm 影像。
 writingEmptyNote: 聚焦电商行业、AI 趋势与理财规划，首篇长文正在 Obsidian 中整理。
 heroSlides:
-  - image: /blog-assets/b0a9d484f7ecfecdbc57.webp
+  - image: https://media.liziro.com/blog-assets/b0a9d484f7ecfecdbc57.webp
     caption: 01 / SOUTH ISLAND
     alt: 新西兰南岛雪山与金黄旷野公路
     position: center 65%
